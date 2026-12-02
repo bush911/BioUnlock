@@ -1,0 +1,158 @@
+<resources>
+    <string name="app_name">BioUnlock</string>
+    <string name="app_subtitle">Phone fingerprint · LAN hardware-signed Windows 11 unlock</string>
+
+    <!-- Navigation & Common -->
+    <string name="cd_help">Quick Guide</string>
+    <string name="cd_settings">Options</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_refresh">Refresh Status</string>
+    <string name="cd_dismiss">Dismiss</string>
+    <string name="action_close">Close</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_confirm">Confirm</string>
+
+    <!-- Status Badges -->
+    <string name="status_checking">Checking PC status…</string>
+    <string name="status_wifi_off">Wi-Fi is turned off</string>
+    <string name="status_not_wifi">Not connected to Wi-Fi</string>
+    <string name="status_locked">PC Locked · Ready to unlock</string>
+    <string name="status_unlocked">PC Unlocked · Online</string>
+    <string name="status_offline">PC Unreachable / Offline</string>
+
+    <!-- Wi-Fi & Network Messages -->
+    <string name="msg_turn_on_wifi">Please turn on Wi-Fi and connect to the same LAN as your PC.</string>
+    <string name="msg_connect_same_wifi">Please connect to the same Wi-Fi network as your PC.</string>
+    <string name="msg_err_timeout">Connection timed out (%1$s:%2$d). Ensure PC BioUnlock is running on the same Wi-Fi.</string>
+    <string name="msg_err_unreachable">Unable to reach PC (%1$s:%2$d). Check Wi-Fi, PC app, or Windows Firewall.</string>
+    <string name="msg_err_unknown_device">This phone is no longer paired on the PC. Please unpair and pair again in Options.</string>
+    <string name="msg_err_generic">Unable to connect to PC (%1$s:%2$d): %3$s</string>
+    <string name="msg_ip_auto_updated">PC DHCP IP changed — automatically updated to %1$s:%2$d</string>
+    <string name="msg_pc_rediscovering">Searching LAN for %1$s…</string>
+    <string name="msg_pc_rediscover_not_found">%1$s not found on LAN. Make sure BioUnlock PC is running on the same Wi-Fi.</string>
+    <string name="msg_host_updated">Updated PC address to %1$s:%2$d</string>
+
+    <!-- PC Side Warning Hints -->
+    <string name="hint_cp_not_installed">Note: BioUnlockCP.dll is not installed on the PC yet.</string>
+    <string name="hint_no_password">Note: Save your Windows sign-in password in BioUnlock PC first.</string>
+
+    <!-- Home Actions -->
+    <string name="btn_fingerprint_unlock">Tap to Unlock PC</string>
+    <string name="btn_fingerprint_subtitle">Fresh hardware-backed Keystore signature per unlock</string>
+    <string name="btn_remote_lock">Forgot to lock? Lock PC now</string>
+    <string name="toggle_auto_prompt_title">Auto-prompt fingerprint on launch</string>
+    <string name="toggle_auto_prompt_desc">Prompt automatically when PC is locked</string>
+
+    <!-- Unlock / Lock Flow Messages -->
+    <string name="msg_requesting_challenge">Requesting one-time challenge from PC…</string>
+    <string name="msg_verifying_signature">Verifying signature and unlocking PC…</string>
+    <string name="msg_sending_lock">Sending lock command to PC…</string>
+    <string name="msg_unlock_success">PC unlocked</string>
+    <string name="msg_lock_success">PC locked</string>
+    <string name="msg_lock_system_failed">Failed to lock PC on Windows</string>
+    <string name="msg_unlock_failed">Unlock request failed: %1$s</string>
+    <string name="msg_lock_failed">Lock request failed: %1$s</string>
+    <string name="msg_challenge_failed">Failed to get challenge: %1$s</string>
+    <string name="prompt_unlock_title">Unlock %1$s</string>
+    <string name="prompt_unlock_subtitle">Verify fingerprint to sign unlock challenge</string>
+
+    <!-- Server Error Codes -->
+    <string name="srv_no_password">Windows sign-in password is not saved on PC yet.</string>
+    <string name="srv_not_locked">PC is not currently locked, or the lock screen plugin is not connected.</string>
+    <string name="srv_pipe_write_failed">Failed to send unlock command to the Windows lock screen plugin.</string>
+    <string name="srv_unlock_timeout">Timed out waiting for Windows lock screen response. Retry or sign in with PIN.</string>
+    <string name="srv_logon_failed">Sign-in failed: check the saved Windows password on PC and turn OFF \"Only allow Windows Hello sign-in\".</string>
+    <string name="srv_wrong_password">Incorrect Windows password saved on PC.</string>
+    <string name="srv_no_such_user">Matching Windows user account not found.</string>
+    <string name="srv_account_disabled">Windows user account is disabled.</string>
+    <string name="srv_account_locked">Account temporarily locked after failed attempts. Unlock with Windows PIN first.</string>
+    <string name="srv_invalid_param">Invalid Windows credential parameters.</string>
+    <string name="srv_ntstatus_other">Windows sign-in returned error (%1$s).</string>
+    <string name="srv_bad_json">Invalid request format.</string>
+    <string name="srv_missing_fields">Incomplete pairing parameters.</string>
+    <string name="srv_invalid_key">Invalid device P-256 public key.</string>
+    <string name="srv_invalid_pairing_code">Pairing code is incorrect or expired.</string>
+    <string name="srv_bad_action">Unsupported action.</string>
+    <string name="srv_invalid_challenge">Security challenge expired or already used. Please try again.</string>
+    <string name="srv_bad_signature">Device signature verification failed.</string>
+    <string name="srv_dpapi_error">Failed to decrypt saved password on PC. Please save it again.</string>
+    <string name="srv_not_found">Requested endpoint not found on PC.</string>
+    <string name="srv_unknown_error">Unknown error</string>
+
+    <!-- Biometric Errors -->
+    <string name="bio_none_enrolled">Please enroll a fingerprint in phone Settings first.</string>
+    <string name="bio_no_hardware">Strong biometric hardware is unavailable on this device.</string>
+    <string name="bio_hw_unavailable">Fingerprint hardware is temporarily busy. Try again shortly.</string>
+    <string name="bio_abnormal">Biometric sensor status error.</string>
+    <string name="bio_key_invalidated">Phone fingerprints changed; hardware key invalidated. Please re-pair with PC.</string>
+    <string name="bio_key_init_failed">Failed to initialize hardware key: %1$s</string>
+    <string name="bio_no_crypto_obj">Failed to obtain hardware signature object. Please retry.</string>
+    <string name="bio_canceled">Fingerprint verification canceled</string>
+    <string name="bio_err_lockout">Too many failed fingerprint attempts. Try again shortly.</string>
+    <string name="bio_err_lockout_permanent">Fingerprint is locked due to too many attempts. Unlock phone with PIN first.</string>
+    <string name="bio_err_timeout">Fingerprint verification timed out. Please try again.</string>
+    <string name="bio_interrupted">Fingerprint verification interrupted (%1$d): %2$s</string>
+
+    <!-- Pairing View -->
+    <string name="pair_step1_title">Step 1: Find PC on the same Wi-Fi</string>
+    <string name="pair_scan_btn">Scan LAN for PCs</string>
+    <string name="pair_scanning_btn">Scanning LAN…</string>
+    <string name="pair_scanning_msg">Scanning local network for BioUnlock PC…</string>
+    <string name="pair_scan_empty">No PC found. Ensure BioUnlock PC is running or enter IP manually.</string>
+    <string name="pair_scan_found">Found %1$d PC(s). Tap to auto-fill IP.</string>
+    <string name="pair_pc_selected">Selected PC: %1$s (%2$s)</string>
+    <string name="pair_status_ready">Ready to pair</string>
+    <string name="pair_status_select">Tap to select</string>
+    <string name="label_pc_ip">PC LAN IP</string>
+    <string name="label_port">Port</string>
+    <string name="pair_step2_title">Step 2: Enter 6-digit pairing code</string>
+    <string name="label_pairing_code">6-digit code from PC</string>
+    <string name="pair_submit_btn">Verify Fingerprint &amp; Pair</string>
+    <string name="pair_err_no_ip">Please scan or enter your PC\'s LAN IP.</string>
+    <string name="pair_err_bad_code">Please enter the 6-digit pairing code shown on your PC.</string>
+    <string name="pair_progress">Completing encrypted pairing…</string>
+    <string name="pair_success">Paired successfully with %1$s</string>
+    <string name="pair_failed">Pairing failed: %1$s</string>
+    <string name="prompt_pair_title">Pair with PC</string>
+    <string name="prompt_pair_subtitle">Verify fingerprint to bind hardware security key</string>
+
+    <!-- Settings & About -->
+    <string name="settings_title">Options</string>
+    <string name="section_appearance">Appearance &amp; Language</string>
+    <string name="label_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="label_language">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_zh">简体中文</string>
+    <string name="lang_en">English</string>
+
+    <string name="section_device">Device &amp; Connection</string>
+    <string name="btn_rediscover_ip">Rediscover IP</string>
+    <string name="btn_edit_ip">Edit IP / Port</string>
+    <string name="btn_unpair">Unpair PC / Re-pair</string>
+    <string name="unpair_confirm_title">Unpair this PC?</string>
+    <string name="unpair_confirm_body">Are you sure you want to unpair %1$s? You will need a new 6-digit pairing code on the PC to connect again.</string>
+    <string name="unpair_confirm_btn">Unpair</string>
+    <string name="msg_unpaired">Unpaired from PC.</string>
+
+    <string name="section_help_legal">Help &amp; Legal</string>
+    <string name="item_quick_guide">Quick Guide &amp; FAQ</string>
+    <string name="item_disclaimer">User Agreement &amp; Disclaimer</string>
+
+    <string name="section_about">About</string>
+    <string name="about_desc">Zero-cloud LAN fingerprint unlock for Windows 11</string>
+    <string name="badge_version">v%1$s</string>
+    <string name="badge_license">GPL-3.0</string>
+    <string name="item_github">GitHub Open Source Repository</string>
+    <string name="item_github_sub_pending">Publishing soon — open source under GPL-3.0</string>
+    <string name="msg_github_not_published">GitHub repository URL will be enabled once published.</string>
+
+    <string name="guide_title">Quick Guide &amp; FAQ</string>
+    <string name="guide_body">1. Preparation on Windows PC\n• Run BioUnlockPC.exe on Windows and click \"Install Lock Screen Plugin\" to register BioUnlockCP.dll.\n• In Windows Settings &gt; Sign-in options, turn OFF \"For improved security, only allow Windows Hello sign-in for Microsoft accounts\".\n• Save your Windows account password (not PIN) inside BioUnlock PC (encrypted locally with DPAPI).\n\n2. Pairing &amp; Daily Use\n• Connect phone and PC to the same Wi-Fi network.\n• Generate a 6-digit pairing code on the PC, scan on phone, and confirm with your fingerprint.\n• When your PC locks, open BioUnlock and tap your fingerprint to unlock.\n\n3. DHCP &amp; Random MAC\n• Pairing uses your PC\'s unique UUID and hardware ECDSA P-256 keys, so random Wi-Fi MAC addresses do not affect it.\n• If your PC gets a new DHCP IP, refreshing automatically rediscovers it on the same LAN.\n\n4. Recovery Tip\n• Your Windows Hello PIN always remains on the lock screen as a fallback.</string>
+
+    <string name="disclaimer_title">User Agreement &amp; Disclaimer</string>
+    <string name="disclaimer_body">1. Open Source License\nBioUnlock is open-source software intended to be licensed under the GNU General Public License v3.0 (GPL-3.0).\n\n2. Local Privacy &amp; Security\n• BioUnlock runs strictly on your local Wi-Fi network with zero cloud servers and zero telemetry.\n• Your Windows password never leaves your PC or enters the network; it is encrypted locally using Windows DPAPI.\n• Your phone keeps private keys inside hardware-backed AndroidKeyStore and requires strong biometric verification for every unlock.\n\n3. Limitation of Liability\n• This software modifies Windows authentication flows via a custom Credential Provider. Please test thoroughly before enabling auto-start and always keep your Windows PIN/password accessible.\n• THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND. THE AUTHORS ARE NOT LIABLE FOR DATA LOSS, ACCOUNT LOCKOUT, OR ANY DAMAGES ARISING FROM ITS USE.</string>
+</resources>

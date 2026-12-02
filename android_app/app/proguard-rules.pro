@@ -1,0 +1,2 @@
+-keep class cn.biounlock.app.** { *; }
+-keepattributes *Annotation*

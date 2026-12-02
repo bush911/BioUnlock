@@ -1,0 +1,30 @@
+# Signing keys & local machine configs (NEVER commit)
+android_app/signing/
+*.jks
+*.keystore
+keystore.properties
+android_app/local.properties
+
+# Gradle / Kotlin build caches
+android_app/.gradle/
+android_app/.kotlin/
+android_app/**/build/
+
+# MSVC / Python / Output artifacts
+cred_provider/build_tmp/
+output/
+pc_app/build/
+pc_app/dist/
+**/__pycache__/
+*.spec
+*.zip
+*.pyc
+*.pyo
+*.log
+*.obj
+*.lib
+*.exp
+*.pdb
+*.dll
+*.exe
+*.apk

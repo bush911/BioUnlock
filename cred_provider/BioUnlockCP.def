@@ -1,0 +1,4 @@
+LIBRARY BioUnlockCP
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE
