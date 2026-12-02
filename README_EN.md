@@ -28,6 +28,33 @@
 
 ---
 
+## Screenshots
+
+<div align="center">
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/screenshot_android_light_en.png" alt="Android Light English" width="230" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_dark_zh.png" alt="Android Dark Chinese" width="230" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_options.png" alt="Android Options" width="230" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Light Mode · English · PC Locked</sub></td>
+    <td align="center"><sub>Dark Mode · Chinese · PC Unlocked (Remote Lock)</sub></td>
+    <td align="center"><sub>Options (M3 Segmented Theme/Language &amp; About)</sub></td>
+  </tr>
+</table>
+
+<br />
+
+<img src="docs/images/screenshot_pc.png" alt="BioUnlock Windows PC App" width="640" />
+<br />
+<sub>Windows 11 PC Companion App (Tray Service, Status &amp; Pairing)</sub>
+
+</div>
+
+---
+
 ## Architecture & Security Flow
 
 BioUnlock consists of three cooperating components:

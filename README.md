@@ -28,6 +28,33 @@
 
 ---
 
+## 界面预览
+
+<div align="center">
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/screenshot_android_dark_zh.png" alt="Android Dark Chinese" width="230" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_light_en.png" alt="Android Light English" width="230" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_options.png" alt="Android Options" width="230" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>深色模式 · 中文 · 已解锁（含远程锁屏）</sub></td>
+    <td align="center"><sub>浅色模式 · English · 已锁定待解锁</sub></td>
+    <td align="center"><sub>选项页（M3 分段主题/语言切换与关于）</sub></td>
+  </tr>
+</table>
+
+<br />
+
+<img src="docs/images/screenshot_pc.png" alt="BioUnlock Windows PC App" width="640" />
+<br />
+<sub>Windows 11 PC 端伴侣程序（托盘常驻、状态检测与配对管理）</sub>
+
+</div>
+
+---
+
 ## 安全架构与通信流程
 
 项目由三部分协同构成：

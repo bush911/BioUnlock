@@ -238,10 +238,10 @@ class BioUnlockApp:
         sys_card.pack(fill=tk.X, pady=(0, 10))
         ttk.Label(sys_card, text="1. 系统状态与安全开关", style="CardTitle.TLabel").pack(anchor=tk.W, pady=(0, 6))
 
-        self._hello_status_lbl = ttk.Label(sys_card, text="检查中...", style="CardText.TLabel", wraplength=540)
         self._hello_row = ttk.Frame(sys_card, style="Card.TFrame")
         self._hello_row.pack(fill=tk.X, pady=2)
-        self._hello_status_lbl.pack(in_=self._hello_row, side=tk.LEFT, fill=tk.X, expand=True)
+        self._hello_status_lbl = ttk.Label(self._hello_row, text="检查中...", style="CardText.TLabel", wraplength=540)
+        self._hello_status_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Button(
             self._hello_row,
             text="打开系统登录选项",
