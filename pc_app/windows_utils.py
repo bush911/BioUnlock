@@ -142,6 +142,55 @@ def open_windows_signin_settings() -> None:
     os.startfile("ms-settings:signinoptions")  # type: ignore[attr-defined]
 
 
+def is_windows_dark_mode() -> bool:
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            0,
+            winreg.KEY_READ,
+        ) as key:
+            val, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return int(val) == 0
+    except Exception:
+        return False
+
+
+def is_windows_chinese_locale() -> bool:
+    try:
+        lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+        return (int(lang_id) & 0x3FF) == 0x04
+    except Exception:
+        return True
+
+
+def apply_window_titlebar_theme(hwnd: int, is_dark: bool, bg_hex: str) -> None:
+    if not hwnd:
+        return
+    try:
+        dark_val = ctypes.c_int(1 if is_dark else 0)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            20,  # DWMWA_USE_IMMERSIVE_DARK_MODE
+            ctypes.byref(dark_val),
+            ctypes.sizeof(dark_val),
+        )
+        hex_clean = bg_hex.lstrip("#")
+        if len(hex_clean) == 6:
+            r = int(hex_clean[0:2], 16)
+            g = int(hex_clean[2:4], 16)
+            b = int(hex_clean[4:6], 16)
+            colorref = ctypes.c_int((b << 16) | (g << 8) | r)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd,
+                35,  # DWMWA_CAPTION_COLOR
+                ctypes.byref(colorref),
+                ctypes.sizeof(colorref),
+            )
+    except Exception:
+        pass
+
+
 def run_elevated_powershell(ps_script_path: Path) -> bool:
     params = f'-NoProfile -ExecutionPolicy Bypass -File "{ps_script_path}"'
     res = ctypes.windll.shell32.ShellExecuteW(

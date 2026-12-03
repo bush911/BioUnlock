@@ -14,6 +14,21 @@ enum class ThemeMode(val key: String) {
     }
 }
 
+enum class ThemeColor(val key: String) {
+    DYNAMIC("dynamic"),
+    EMERALD("emerald"),
+    BLUE("blue"),
+    VIOLET("violet"),
+    ROSE("rose"),
+    AMBER("amber"),
+    SLATE("slate");
+
+    companion object {
+        fun fromKey(key: String?): ThemeColor =
+            entries.firstOrNull { it.key == key } ?: EMERALD
+    }
+}
+
 enum class AppLanguage(val key: String) {
     SYSTEM("system"),
     ZH("zh"),
@@ -89,6 +104,13 @@ class BioUnlockPrefs(context: Context) {
         prefs.edit().putString(KEY_THEME_MODE, mode.key).apply()
     }
 
+    fun getThemeColor(): ThemeColor =
+        ThemeColor.fromKey(prefs.getString(KEY_THEME_COLOR, ThemeColor.EMERALD.key))
+
+    fun setThemeColor(color: ThemeColor) {
+        prefs.edit().putString(KEY_THEME_COLOR, color.key).apply()
+    }
+
     fun getAppLanguage(): AppLanguage =
         AppLanguage.fromKey(prefs.getString(KEY_APP_LANGUAGE, AppLanguage.SYSTEM.key))
 
@@ -104,6 +126,7 @@ class BioUnlockPrefs(context: Context) {
         private const val KEY_PC_PORT = "pc_port"
         private const val KEY_AUTO_PROMPT = "auto_prompt_biometric"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_THEME_COLOR = "theme_color"
         private const val KEY_APP_LANGUAGE = "app_language"
     }
 }

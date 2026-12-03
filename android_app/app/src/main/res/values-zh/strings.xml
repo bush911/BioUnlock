@@ -4,7 +4,7 @@
 
     <!-- Navigation & Common -->
     <string name="cd_help">使用指南</string>
-    <string name="cd_settings">选项</string>
+    <string name="cd_settings">工具</string>
     <string name="cd_back">返回</string>
     <string name="cd_refresh">刷新状态</string>
     <string name="cd_dismiss">关闭提示</string>
@@ -14,6 +14,9 @@
     <string name="action_confirm">确认</string>
 
     <!-- Status Badges -->
+    <string name="label_status_header">状态</string>
+    <string name="pill_ip">IP %1$s</string>
+    <string name="pill_port">端口 %1$d</string>
     <string name="status_checking">正在刷新电脑状态…</string>
     <string name="status_wifi_off">手机 Wi-Fi 未开启</string>
     <string name="status_not_wifi">当前未连接 Wi-Fi</string>
@@ -26,7 +29,7 @@
     <string name="msg_connect_same_wifi">请连接到与电脑相同的 Wi-Fi 网络后再试。</string>
     <string name="msg_err_timeout">连接电脑超时 (%1$s:%2$d)，请确认同一 Wi-Fi 下电脑端 BioUnlock 正在运行。</string>
     <string name="msg_err_unreachable">无法连接到电脑 (%1$s:%2$d)，请检查 Wi-Fi、电脑端是否启动及防火墙设置。</string>
-    <string name="msg_err_unknown_device">电脑端已移除此手机配对，请在选项中解除绑定后重新配对。</string>
+    <string name="msg_err_unknown_device">电脑端已移除此手机配对，请在工具中解除绑定后重新配对。</string>
     <string name="msg_err_generic">无法连接电脑 (%1$s:%2$d)：%3$s</string>
     <string name="msg_ip_auto_updated">检测到电脑 DHCP 换了新 IP，已自动更新为 %1$s:%2$d</string>
     <string name="msg_pc_rediscovering">正在局域网中重新查找 %1$s…</string>
@@ -40,7 +43,8 @@
     <!-- Home Actions -->
     <string name="btn_fingerprint_unlock">点击进行指纹解锁电脑</string>
     <string name="btn_fingerprint_subtitle">每次均由手机硬件 Keystore 现场签名一次性挑战码</string>
-    <string name="btn_remote_lock">离开时忘记锁了？点此立即锁屏电脑</string>
+    <string name="btn_hero_lock_title">点击立即锁屏电脑</string>
+    <string name="btn_hero_lock_subtitle">通过局域网硬件签名一键远程锁定电脑</string>
     <string name="toggle_auto_prompt_title">打开 App 时自动弹出指纹</string>
     <string name="toggle_auto_prompt_desc">检测到电脑锁屏时自动拉起指纹验证</string>
 
@@ -118,9 +122,15 @@
     <string name="prompt_pair_subtitle">验证手机指纹以绑定硬件安全密钥</string>
 
     <!-- Settings & About -->
-    <string name="settings_title">选项</string>
+    <string name="settings_title">工具</string>
+    <string name="section_pairing">配对</string>
+    <string name="section_settings">设置</string>
+    <string name="section_other">其他</string>
+    <string name="section_more">更多</string>
     <string name="section_appearance">外观与语言</string>
     <string name="label_theme">主题模式</string>
+    <string name="label_theme_color">主题色彩</string>
+    <string name="color_dynamic">壁纸取色</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
@@ -129,9 +139,10 @@
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>
 
-    <string name="section_device">电脑绑定与连接</string>
+    <string name="section_device">配对</string>
     <string name="btn_rediscover_ip">自动重搜 IP</string>
     <string name="btn_edit_ip">修改 IP / 端口</string>
+    <string name="edit_ip_dialog_title">修改电脑 IP 与端口</string>
     <string name="btn_unpair">解除电脑绑定 / 重新配对</string>
     <string name="unpair_confirm_title">确认解除电脑绑定？</string>
     <string name="unpair_confirm_body">解除后将断开与 %1$s 的绑定关系，下次使用需要在电脑端重新生成 6 位配对码进行配对。</string>
@@ -143,9 +154,13 @@
     <string name="item_disclaimer">用户协议与免责声明</string>
 
     <string name="section_about">关于 BioUnlock</string>
+    <string name="about_title">关于</string>
     <string name="about_desc">纯局域网硬件签名 · Windows 11 手机指纹解锁助手</string>
+    <string name="about_full_desc">手机指纹 · 局域网硬件签名解锁 Windows 11\n纯局域网运行，开源零云端。</string>
     <string name="badge_version">v%1$s</string>
     <string name="badge_license">GPL-3.0</string>
+    <string name="item_project">项目</string>
+    <string name="item_project_url">github.com/bush911/BioUnlock</string>
     <string name="item_github">GitHub 开源项目地址</string>
     <string name="item_github_sub_pending">即将开源发布（遵循 GPL-3.0 协议）</string>
     <string name="msg_github_not_published">开源仓库发布后将在此关联项目地址</string>

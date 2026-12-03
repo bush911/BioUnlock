@@ -23,6 +23,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from pc_app.config import ConfigStore, DISCOVERY_MAGIC
+from pc_app.i18n import STRINGS
 from pc_app.crypto_utils import (
     ChallengeManager,
     PairingManager,
@@ -373,6 +374,21 @@ class TestBioUnlockCore(unittest.TestCase):
             finally:
                 lan_srv.stop()
                 pipe_srv.stop()
+
+    def test_ui_prefs_and_i18n_parity(self) -> None:
+        self.assertEqual(set(STRINGS["zh"].keys()), set(STRINGS["en"].keys()))
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            store = ConfigStore(path=cfg_path)
+            self.assertEqual(store.config.theme_mode, "system")
+            self.assertEqual(store.config.accent_color, "emerald")
+            self.assertEqual(store.config.language, "system")
+
+            store.set_ui_prefs("dark", "blue", "en")
+            reloaded = ConfigStore(path=cfg_path)
+            self.assertEqual(reloaded.config.theme_mode, "dark")
+            self.assertEqual(reloaded.config.accent_color, "blue")
+            self.assertEqual(reloaded.config.language, "en")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 
     <!-- Navigation & Common -->
     <string name="cd_help">Quick Guide</string>
-    <string name="cd_settings">Options</string>
+    <string name="cd_settings">Tools</string>
     <string name="cd_back">Back</string>
     <string name="cd_refresh">Refresh Status</string>
     <string name="cd_dismiss">Dismiss</string>
@@ -14,6 +14,9 @@
     <string name="action_confirm">Confirm</string>
 
     <!-- Status Badges -->
+    <string name="label_status_header">Status</string>
+    <string name="pill_ip">IP %1$s</string>
+    <string name="pill_port">Port %1$d</string>
     <string name="status_checking">Checking PC status…</string>
     <string name="status_wifi_off">Wi-Fi is turned off</string>
     <string name="status_not_wifi">Not connected to Wi-Fi</string>
@@ -26,7 +29,7 @@
     <string name="msg_connect_same_wifi">Please connect to the same Wi-Fi network as your PC.</string>
     <string name="msg_err_timeout">Connection timed out (%1$s:%2$d). Ensure PC BioUnlock is running on the same Wi-Fi.</string>
     <string name="msg_err_unreachable">Unable to reach PC (%1$s:%2$d). Check Wi-Fi, PC app, or Windows Firewall.</string>
-    <string name="msg_err_unknown_device">This phone is no longer paired on the PC. Please unpair and pair again in Options.</string>
+    <string name="msg_err_unknown_device">This phone is no longer paired on the PC. Please unpair and pair again in Tools.</string>
     <string name="msg_err_generic">Unable to connect to PC (%1$s:%2$d): %3$s</string>
     <string name="msg_ip_auto_updated">PC DHCP IP changed — automatically updated to %1$s:%2$d</string>
     <string name="msg_pc_rediscovering">Searching LAN for %1$s…</string>
@@ -40,7 +43,8 @@
     <!-- Home Actions -->
     <string name="btn_fingerprint_unlock">Tap to Unlock PC</string>
     <string name="btn_fingerprint_subtitle">Fresh hardware-backed Keystore signature per unlock</string>
-    <string name="btn_remote_lock">Forgot to lock? Lock PC now</string>
+    <string name="btn_hero_lock_title">Tap to Lock PC</string>
+    <string name="btn_hero_lock_subtitle">Lock your PC remotely over encrypted LAN</string>
     <string name="toggle_auto_prompt_title">Auto-prompt fingerprint on launch</string>
     <string name="toggle_auto_prompt_desc">Prompt automatically when PC is locked</string>
 
@@ -118,9 +122,15 @@
     <string name="prompt_pair_subtitle">Verify fingerprint to bind hardware security key</string>
 
     <!-- Settings & About -->
-    <string name="settings_title">Options</string>
+    <string name="settings_title">Tools</string>
+    <string name="section_pairing">Pairing</string>
+    <string name="section_settings">Settings</string>
+    <string name="section_other">Other</string>
+    <string name="section_more">More</string>
     <string name="section_appearance">Appearance &amp; Language</string>
     <string name="label_theme">Theme</string>
+    <string name="label_theme_color">Theme Color</string>
+    <string name="color_dynamic">Dynamic</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
@@ -129,9 +139,10 @@
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>
 
-    <string name="section_device">Device &amp; Connection</string>
+    <string name="section_device">Pairing</string>
     <string name="btn_rediscover_ip">Rediscover IP</string>
     <string name="btn_edit_ip">Edit IP / Port</string>
+    <string name="edit_ip_dialog_title">Edit PC IP &amp; Port</string>
     <string name="btn_unpair">Unpair PC / Re-pair</string>
     <string name="unpair_confirm_title">Unpair this PC?</string>
     <string name="unpair_confirm_body">Are you sure you want to unpair %1$s? You will need a new 6-digit pairing code on the PC to connect again.</string>
@@ -143,9 +154,13 @@
     <string name="item_disclaimer">User Agreement &amp; Disclaimer</string>
 
     <string name="section_about">About</string>
+    <string name="about_title">About</string>
     <string name="about_desc">Zero-cloud LAN fingerprint unlock for Windows 11</string>
+    <string name="about_full_desc">Phone fingerprint · LAN hardware-signed Windows 11 unlock.\nStrictly local Wi-Fi, zero cloud &amp; open source.</string>
     <string name="badge_version">v%1$s</string>
     <string name="badge_license">GPL-3.0</string>
+    <string name="item_project">Project</string>
+    <string name="item_project_url">github.com/bush911/BioUnlock</string>
     <string name="item_github">GitHub Open Source Repository</string>
     <string name="item_github_sub_pending">Publishing soon — open source under GPL-3.0</string>
     <string name="msg_github_not_published">GitHub repository URL will be enabled once published.</string>

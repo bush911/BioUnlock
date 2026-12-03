@@ -1,6 +1,7 @@
 package cn.biounlock.app.net
 
 import cn.biounlock.app.data.AppLanguage
+import cn.biounlock.app.data.ThemeColor
 import cn.biounlock.app.data.ThemeMode
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -55,6 +56,11 @@ class ProtocolTest {
         assertEquals(ThemeMode.SYSTEM, ThemeMode.fromKey("unknown"))
         assertEquals(ThemeMode.LIGHT, ThemeMode.fromKey("light"))
         assertEquals(ThemeMode.DARK, ThemeMode.fromKey("dark"))
+
+        assertEquals(ThemeColor.EMERALD, ThemeColor.fromKey(null))
+        assertEquals(ThemeColor.EMERALD, ThemeColor.fromKey("invalid"))
+        assertEquals(ThemeColor.BLUE, ThemeColor.fromKey("blue"))
+        assertEquals(ThemeColor.DYNAMIC, ThemeColor.fromKey("dynamic"))
 
         assertEquals(AppLanguage.SYSTEM, AppLanguage.fromKey(null))
         assertEquals(AppLanguage.ZH, AppLanguage.fromKey("zh"))

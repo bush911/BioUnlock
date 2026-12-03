@@ -24,7 +24,7 @@
 - **Windows DPAPI 本机凭据保护**：您的 Windows 登录密码**绝不离开电脑、绝不通过网络传输**，仅在电脑本机通过 Windows DPAPI（绑定当前用户 SID）加密保存；锁屏通信管道严格配置 `PIPE_SDDL` ACL（仅限 `SYSTEM` 与程序所有者访问）。
 - **DHCP 与随机 MAC 无忧**：设备识别基于持久化 UUID 与硬件公私钥而非 MAC 地址，电脑开启随机 Wi-Fi MAC 完全不影响已配对设备；路由器 DHCP 更换电脑 IP 后，手机端刷新或发起解锁时会自动通过 UDP 广播静默重搜并更新 IP。
 - **远程锁屏与多重兜底**：支持从手机一键远程锁定在线电脑；锁屏界面始终保留 Windows 原生 PIN / 密码作为兜底通道，未启用开机自启动时，重启电脑后锁屏插件自动休眠，绝不锁死系统。
-- **极简低功耗与双语主题**：Android 端采用 Material Design 3 祖母绿主题（支持跟随系统 / 浅色 / 深色与中英文动态切换），无后台常驻服务、无多余权限申请。
+- **极简低功耗与多色双语主题**：Android 端采用 Material Design 3 Expressive 圆角卡片与十二瓣花朵章设计，与 Windows 11 桌面端同步支持跟随系统 / 浅色 / 深色模式、多款主题强调色（手机端另支持 Android 12+ 壁纸动态取色）及中英文切换；手机端无后台常驻服务、无多余权限申请。
 
 ---
 
@@ -34,14 +34,14 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/images/screenshot_android_dark_zh.png" alt="Android Dark Chinese" width="230" /></td>
-    <td align="center"><img src="docs/images/screenshot_android_light_en.png" alt="Android Light English" width="230" /></td>
-    <td align="center"><img src="docs/images/screenshot_android_options.png" alt="Android Options" width="230" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_unlock.png" alt="电脑已锁屏 · 点击指纹解锁" height="500" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_lock.png" alt="电脑已解锁 · 点击远程锁屏" height="500" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_tools.png" alt="工具页（配对管理、主题取色与设置）" height="500" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>深色模式 · 中文 · 已解锁（含远程锁屏）</sub></td>
-    <td align="center"><sub>浅色模式 · English · 已锁定待解锁</sub></td>
-    <td align="center"><sub>选项页（M3 分段主题/语言切换与关于）</sub></td>
+    <td align="center"><sub>电脑已锁屏 · 点击指纹解锁</sub></td>
+    <td align="center"><sub>电脑已解锁 · 点击远程锁屏</sub></td>
+    <td align="center"><sub>工具页（配对管理、主题取色与设置）</sub></td>
   </tr>
 </table>
 
@@ -49,7 +49,7 @@
 
 <img src="docs/images/screenshot_pc.png" alt="BioUnlock Windows PC App" width="640" />
 <br />
-<sub>Windows 11 PC 端伴侣程序（托盘常驻、状态检测与配对管理）</sub>
+<sub>Windows 11 PC 端伴侣程序（支持深浅主题、多色强调、中英切换与配对管理）</sub>
 
 </div>
 
@@ -105,7 +105,7 @@ sequenceDiagram
 1. 在手机安装 `BioUnlock-vX.X.X-release.apk`，确保手机与电脑连接在**同一 Wi-Fi 局域网**下。
 2. 电脑端点击 **「生成 6 位配对码」**（60 秒有效）。
 3. 打开手机 App，点击 **「扫描局域网中的电脑」** 选中您的电脑，输入 6 位配对码并点击 **「验证手机指纹并完成配对」**。
-4. 以后电脑锁屏时，打开手机 App 验证指纹即可秒速解锁；电脑在线时也可点击底部按钮一键远程锁屏。
+4. 以后电脑锁屏时，打开手机 App 验证指纹即可秒速解锁；电脑在线且已解锁时，主徽章会自动切换为锁屏状态，点击即可一键远程锁屏。
 
 ---
 
@@ -164,7 +164,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build_cp.ps1
 ```powershell
 pip install -r .\pc_app\requirements.txt
 
-# 运行 PC 端单元测试（6 项核心测试）：
+# 运行 PC 端单元测试（7 项核心测试）：
 python -m unittest discover -s .\pc_app\tests -v
 
 # 直接以源码运行或调试：

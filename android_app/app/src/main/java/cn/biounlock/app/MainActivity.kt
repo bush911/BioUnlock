@@ -16,10 +16,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,7 +41,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -55,20 +51,14 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,13 +67,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -94,6 +88,7 @@ import cn.biounlock.app.crypto.KeystoreKeyInvalidatedException
 import cn.biounlock.app.data.AppLanguage
 import cn.biounlock.app.data.BioUnlockPrefs
 import cn.biounlock.app.data.PairedPcInfo
+import cn.biounlock.app.data.ThemeColor
 import cn.biounlock.app.data.ThemeMode
 import cn.biounlock.app.net.ActionResult
 import cn.biounlock.app.net.DiscoveredPc
@@ -105,14 +100,18 @@ import cn.biounlock.app.net.NetworkUtils
 import cn.biounlock.app.net.PcStatus
 import cn.biounlock.app.net.ServerMessageKey
 import cn.biounlock.app.net.WifiState
+import cn.biounlock.app.ui.AboutScreen
 import cn.biounlock.app.ui.BioUnlockTheme
-import cn.biounlock.app.ui.GuideBottomSheet
 import cn.biounlock.app.ui.LocalBioPalette
-import cn.biounlock.app.ui.SettingsScreen
+import cn.biounlock.app.ui.ToolsScreen
 import cn.biounlock.app.ui.getLocalizedResources
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.cos
+import kotlin.math.sin
+
+enum class AppScreen { HOME, TOOLS, ABOUT }
 
 data class MainUiState(
     val pairedPc: PairedPcInfo? = null,
@@ -123,9 +122,9 @@ data class MainUiState(
     val isBusy: Boolean = false,
     val autoPromptBiometric: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeColor: ThemeColor = ThemeColor.EMERALD,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
-    val showSettings: Boolean = false,
-    val showGuideDialog: Boolean = false,
+    val currentScreen: AppScreen = AppScreen.HOME,
     val feedbackText: String = "",
     val feedbackIsError: Boolean = false,
     // Pairing fields
@@ -229,6 +228,7 @@ class MainActivity : FragmentActivity() {
             pairedPc = paired,
             autoPromptBiometric = prefs.getAutoPromptBiometric(),
             themeMode = prefs.getThemeMode(),
+            themeColor = prefs.getThemeColor(),
             appLanguage = prefs.getAppLanguage(),
             wifiState = NetworkUtils.getWifiState(this),
             hostInput = paired?.host ?: "",
@@ -239,80 +239,89 @@ class MainActivity : FragmentActivity() {
             val res = remember(uiState.appLanguage) {
                 getLocalizedResources(this@MainActivity, uiState.appLanguage)
             }
-            BioUnlockTheme(themeMode = uiState.themeMode) {
+            BioUnlockTheme(themeMode = uiState.themeMode, themeColor = uiState.themeColor) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    if (uiState.showSettings) {
-                        BackHandler { uiState = uiState.copy(showSettings = false) }
-                        SettingsScreen(
-                            res = res,
-                            themeMode = uiState.themeMode,
-                            language = uiState.appLanguage,
-                            pairedPc = uiState.pairedPc,
-                            isBusy = uiState.isBusy,
-                            hostInput = uiState.hostInput,
-                            portInput = uiState.portInput,
-                            onBack = { uiState = uiState.copy(showSettings = false) },
-                            onSelectTheme = { mode ->
-                                prefs.setThemeMode(mode)
-                                uiState = uiState.copy(themeMode = mode)
-                            },
-                            onSelectLanguage = { lang ->
-                                prefs.setAppLanguage(lang)
-                                uiState = uiState.copy(appLanguage = lang, feedbackText = "", feedbackIsError = false)
-                            },
-                            onRediscoverIp = {
-                                uiState = uiState.copy(showSettings = false)
-                                rediscoverPairedPcHost()
-                            },
-                            onHostInputChanged = { uiState = uiState.copy(hostInput = it) },
-                            onPortInputChanged = { uiState = uiState.copy(portInput = it) },
-                            onSaveManualHost = { h, p -> updateManualHost(h, p) },
-                            onConfirmUnpair = { unpairPc() },
-                        )
-                    } else {
-                        BioUnlockHomeScreen(
-                            res = res,
-                            state = uiState,
-                            onOpenGuide = { uiState = uiState.copy(showGuideDialog = true) },
-                            onOpenSettings = { uiState = uiState.copy(showSettings = true) },
-                            onDismissFeedback = { uiState = uiState.copy(feedbackText = "", feedbackIsError = false) },
-                            onRefreshStatus = {
-                                refreshPairedStatus(allowAutoPrompt = false, userInitiated = true, autoRediscoverOnFail = true)
-                            },
-                            onUnlockClick = { startFingerprintUnlock() },
-                            onLockClick = { triggerRemoteLock() },
-                            onToggleAutoPrompt = { enabled ->
-                                prefs.setAutoPromptBiometric(enabled)
-                                uiState = uiState.copy(autoPromptBiometric = enabled)
-                            },
-                            onScanLan = { scanLanForPairing() },
-                            onSelectDiscoveredPc = { pc ->
-                                uiState = uiState.copy(
-                                    hostInput = pc.ip,
-                                    portInput = pc.port.toString(),
-                                    feedbackText = res.getString(R.string.pair_pc_selected, pc.pcName, pc.ip),
-                                    feedbackIsError = false,
-                                )
-                            },
-                            onHostInputChanged = { uiState = uiState.copy(hostInput = it) },
-                            onPortInputChanged = { uiState = uiState.copy(portInput = it) },
-                            onPairingCodeChanged = { v ->
-                                if (v.length <= 6 && v.all { it.isDigit() }) {
-                                    uiState = uiState.copy(pairingCodeInput = v)
-                                }
-                            },
-                            onStartPair = { startBiometricPairing() },
-                        )
-                    }
-
-                    if (uiState.showGuideDialog) {
-                        GuideBottomSheet(
-                            res = res,
-                            onDismiss = { uiState = uiState.copy(showGuideDialog = false) },
-                        )
+                    when (uiState.currentScreen) {
+                        AppScreen.ABOUT -> {
+                            BackHandler { uiState = uiState.copy(currentScreen = AppScreen.TOOLS) }
+                            AboutScreen(
+                                res = res,
+                                onBack = { uiState = uiState.copy(currentScreen = AppScreen.TOOLS) },
+                            )
+                        }
+                        AppScreen.TOOLS -> {
+                            BackHandler { uiState = uiState.copy(currentScreen = AppScreen.HOME) }
+                            ToolsScreen(
+                                res = res,
+                                themeMode = uiState.themeMode,
+                                themeColor = uiState.themeColor,
+                                language = uiState.appLanguage,
+                                autoPromptBiometric = uiState.autoPromptBiometric,
+                                pairedPc = uiState.pairedPc,
+                                isBusy = uiState.isBusy,
+                                hostInput = uiState.hostInput,
+                                portInput = uiState.portInput,
+                                onBack = { uiState = uiState.copy(currentScreen = AppScreen.HOME) },
+                                onSelectTheme = { mode ->
+                                    prefs.setThemeMode(mode)
+                                    uiState = uiState.copy(themeMode = mode)
+                                },
+                                onSelectThemeColor = { color ->
+                                    prefs.setThemeColor(color)
+                                    uiState = uiState.copy(themeColor = color)
+                                },
+                                onSelectLanguage = { lang ->
+                                    prefs.setAppLanguage(lang)
+                                    uiState = uiState.copy(appLanguage = lang, feedbackText = "", feedbackIsError = false)
+                                },
+                                onToggleAutoPrompt = { enabled ->
+                                    prefs.setAutoPromptBiometric(enabled)
+                                    uiState = uiState.copy(autoPromptBiometric = enabled)
+                                },
+                                onRediscoverIp = {
+                                    uiState = uiState.copy(currentScreen = AppScreen.HOME)
+                                    rediscoverPairedPcHost()
+                                },
+                                onHostInputChanged = { uiState = uiState.copy(hostInput = it) },
+                                onPortInputChanged = { uiState = uiState.copy(portInput = it) },
+                                onSaveManualHost = { h, p -> updateManualHost(h, p) },
+                                onConfirmUnpair = { unpairPc() },
+                                onOpenAbout = { uiState = uiState.copy(currentScreen = AppScreen.ABOUT) },
+                            )
+                        }
+                        AppScreen.HOME -> {
+                            BioUnlockHomeScreen(
+                                res = res,
+                                state = uiState,
+                                onOpenTools = { uiState = uiState.copy(currentScreen = AppScreen.TOOLS) },
+                                onDismissFeedback = { uiState = uiState.copy(feedbackText = "", feedbackIsError = false) },
+                                onRefreshStatus = {
+                                    refreshPairedStatus(allowAutoPrompt = false, userInitiated = true, autoRediscoverOnFail = true)
+                                },
+                                onUnlockClick = { startFingerprintUnlock() },
+                                onLockClick = { triggerRemoteLock() },
+                                onScanLan = { scanLanForPairing() },
+                                onSelectDiscoveredPc = { pc ->
+                                    uiState = uiState.copy(
+                                        hostInput = pc.ip,
+                                        portInput = pc.port.toString(),
+                                        feedbackText = res.getString(R.string.pair_pc_selected, pc.pcName, pc.ip),
+                                        feedbackIsError = false,
+                                    )
+                                },
+                                onHostInputChanged = { uiState = uiState.copy(hostInput = it) },
+                                onPortInputChanged = { uiState = uiState.copy(portInput = it) },
+                                onPairingCodeChanged = { v ->
+                                    if (v.length <= 6 && v.all { it.isDigit() }) {
+                                        uiState = uiState.copy(pairingCodeInput = v)
+                                    }
+                                },
+                                onStartPair = { startBiometricPairing() },
+                            )
+                        }
                     }
                 }
             }
@@ -1031,7 +1040,7 @@ class MainActivity : FragmentActivity() {
             pcStatus = null,
             pcOnline = false,
             isRefreshing = false,
-            showSettings = false,
+            currentScreen = AppScreen.HOME,
             hostInput = "",
             portInput = "47891",
             pairingCodeInput = "",
@@ -1111,17 +1120,26 @@ private object ThumbZoneArrangement : Arrangement.Vertical {
         val gapPx = spacing.roundToPx()
         val used = sizes.sum() + gapPx * (sizes.size - 1).coerceAtLeast(0)
         val extra = (totalSize - used).coerceAtLeast(0)
-        val topExtra = (extra * 0.58f).toInt()
-        val bottomExtra = extra - topExtra
         var y = 0
-        for (i in sizes.indices) {
-            if (i == 1 && sizes.size >= 3) {
-                y += topExtra
-            } else if (i == 2 && sizes.size >= 3) {
-                y += bottomExtra
+        if (sizes.size == 2) {
+            val topExtra = (extra * 0.45f).toInt()
+            for (i in sizes.indices) {
+                if (i == 1) y += topExtra
+                outPositions[i] = y
+                y += sizes[i] + gapPx
             }
-            outPositions[i] = y
-            y += sizes[i] + gapPx
+        } else {
+            val topExtra = (extra * 0.58f).toInt()
+            val bottomExtra = extra - topExtra
+            for (i in sizes.indices) {
+                if (i == 1 && sizes.size >= 3) {
+                    y += topExtra
+                } else if (i == 2 && sizes.size >= 3) {
+                    y += bottomExtra
+                }
+                outPositions[i] = y
+                y += sizes[i] + gapPx
+            }
         }
     }
 }
@@ -1130,13 +1148,11 @@ private object ThumbZoneArrangement : Arrangement.Vertical {
 private fun BioUnlockHomeScreen(
     res: Resources,
     state: MainUiState,
-    onOpenGuide: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenTools: () -> Unit,
     onDismissFeedback: () -> Unit,
     onRefreshStatus: () -> Unit,
     onUnlockClick: () -> Unit,
     onLockClick: () -> Unit,
-    onToggleAutoPrompt: (Boolean) -> Unit,
     onScanLan: () -> Unit,
     onSelectDiscoveredPc: (DiscoveredPc) -> Unit,
     onHostInputChanged: (String) -> Unit,
@@ -1159,58 +1175,37 @@ private fun BioUnlockHomeScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = minContentHeight)
-                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
-            verticalArrangement = if (state.pairedPc != null) ThumbZoneArrangement else Arrangement.spacedBy(14.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 18.dp),
+            verticalArrangement = if (state.pairedPc != null) ThumbZoneArrangement else Arrangement.spacedBy(16.dp),
         ) {
-            // Top Group: Header + Dismissible Banner + PC Status Card (when paired)
+            // Top Group: Minimal Header + Dismissible Banner + Dashboard PC Status Card
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Header with comfortable top-bar touch targets
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .padding(top = 4.dp, bottom = 2.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = res.getString(R.string.app_name),
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = cs.onBackground,
-                        )
-                        Text(
-                            text = res.getString(R.string.app_subtitle),
-                            fontSize = 12.sp,
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalIconButton(
-                            onClick = onOpenGuide,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = cs.surfaceContainerHigh,
-                                contentColor = cs.onSurfaceVariant,
-                            ),
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
-                                contentDescription = res.getString(R.string.cd_help),
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                        FilledTonalIconButton(
-                            onClick = onOpenSettings,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = cs.surfaceContainerHigh,
-                                contentColor = cs.onSurfaceVariant,
-                            ),
-                            modifier = Modifier.size(44.dp),
-                        ) {
+                    Text(
+                        text = res.getString(R.string.app_name),
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onBackground,
+                    )
+                    Surface(
+                        color = cs.surfaceContainer,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenTools),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = res.getString(R.string.cd_settings),
+                                tint = cs.onSurface,
                                 modifier = Modifier.size(21.dp),
                             )
                         }
@@ -1223,12 +1218,12 @@ private fun BioUnlockHomeScreen(
                         colors = CardDefaults.cardColors(
                             containerColor = if (state.feedbackIsError) cs.errorContainer else cs.primaryContainer,
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
                         ) {
                             Text(
                                 text = state.feedbackText,
@@ -1238,7 +1233,7 @@ private fun BioUnlockHomeScreen(
                             )
                             IconButton(
                                 onClick = onDismissFeedback,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(34.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
@@ -1262,19 +1257,11 @@ private fun BioUnlockHomeScreen(
             }
 
             if (state.pairedPc != null) {
-                // Hero Fingerprint Unlock Action Card (sits naturally in one-handed thumb zone)
                 HeroUnlockCard(
                     res = res,
                     state = state,
                     onUnlockClick = onUnlockClick,
                     onLockClick = onLockClick,
-                )
-
-                // Compact Auto-Prompt Setting Card at bottom
-                AutoPromptCard(
-                    res = res,
-                    checked = state.autoPromptBiometric,
-                    onToggleAutoPrompt = onToggleAutoPrompt,
                 )
             } else {
                 PairingView(
@@ -1292,6 +1279,34 @@ private fun BioUnlockHomeScreen(
     }
 }
 
+private class ScallopedShape(
+    private val petals: Int = 12,
+    private val amplitude: Float = 0.068f,
+    private val phaseRadians: Float = 0f,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val maxRadius = minOf(cx, cy)
+        val baseRadius = maxRadius / (1f + amplitude)
+        val steps = 360
+        val path = Path()
+        for (i in 0 until steps) {
+            val theta = (2.0 * Math.PI * i) / steps
+            val r = baseRadius * (1f + amplitude * cos(petals * theta + phaseRadians).toFloat())
+            val x = cx + r * cos(theta).toFloat()
+            val y = cy + r * sin(theta).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
 @Composable
 private fun PcStatusCard(
     res: Resources,
@@ -1303,140 +1318,193 @@ private fun PcStatusCard(
     val palette = LocalBioPalette.current
     val locked = state.pcStatus?.locked == true
 
+    val badgeBg: Color
+    val badgeFg: Color
+    val badgeIcon: androidx.compose.ui.graphics.vector.ImageVector
+    val badgeText: String
+
+    when {
+        state.isRefreshing -> {
+            badgeBg = cs.surfaceContainerHigh
+            badgeFg = cs.onSurfaceVariant
+            badgeIcon = Icons.Rounded.Refresh
+            badgeText = res.getString(R.string.status_checking)
+        }
+        state.wifiState == WifiState.WIFI_DISABLED -> {
+            badgeBg = cs.errorContainer
+            badgeFg = cs.onErrorContainer
+            badgeIcon = Icons.Rounded.WifiOff
+            badgeText = res.getString(R.string.status_wifi_off)
+        }
+        state.wifiState == WifiState.NOT_CONNECTED_TO_WIFI -> {
+            badgeBg = cs.errorContainer
+            badgeFg = cs.onErrorContainer
+            badgeIcon = Icons.Rounded.WifiOff
+            badgeText = res.getString(R.string.status_not_wifi)
+        }
+        !state.pcOnline -> {
+            badgeBg = cs.surfaceContainerHigh
+            badgeFg = cs.onSurfaceVariant
+            badgeIcon = Icons.Rounded.Lock
+            badgeText = res.getString(R.string.status_offline)
+        }
+        locked -> {
+            badgeBg = palette.lockedBadgeBg
+            badgeFg = palette.lockedBadgeFg
+            badgeIcon = Icons.Rounded.Lock
+            badgeText = res.getString(R.string.status_locked)
+        }
+        else -> {
+            badgeBg = palette.unlockedBadgeBg
+            badgeFg = palette.unlockedBadgeFg
+            badgeIcon = Icons.Rounded.LockOpen
+            badgeText = res.getString(R.string.status_unlocked)
+        }
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, cs.outlineVariant),
+        shape = RoundedCornerShape(26.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle organic corner wash echoing the 12-petal Material 3 scalloped motif
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 28.dp, y = (-28).dp)
+                    .size(138.dp)
+                    .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
+                    .background(palette.cardAccentWash),
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Computer,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(28.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = pc.pcName,
-                            color = cs.onSurface,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Computer,
+                            contentDescription = null,
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${pc.host}:${pc.port}",
+                            text = res.getString(R.string.label_status_header),
                             color = cs.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(badgeBg)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = badgeIcon,
+                                contentDescription = null,
+                                tint = badgeFg,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = badgeText,
+                                color = badgeFg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = cs.surfaceContainerHigh,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = !state.isRefreshing, onClick = onRefreshStatus),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (state.isRefreshing) {
+                                CircularProgressIndicator(
+                                    color = cs.primary,
+                                    strokeWidth = 2.2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = res.getString(R.string.cd_refresh),
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = pc.pcName,
+                    color = cs.onSurface,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        color = cs.surfaceContainerHigh,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(
+                            text = res.getString(R.string.pill_ip, pc.host),
+                            color = cs.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                    Surface(
+                        color = cs.surfaceContainerHigh,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(
+                            text = res.getString(R.string.pill_port, pc.port),
+                            color = cs.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                if (state.pcOnline && state.pcStatus != null) {
+                    if (!state.pcStatus.cpInstalled) {
+                        Text(
+                            text = res.getString(R.string.hint_cp_not_installed),
+                            color = palette.warningText,
+                            fontSize = 12.sp,
+                        )
+                    } else if (!state.pcStatus.hasPassword) {
+                        Text(
+                            text = res.getString(R.string.hint_no_password),
+                            color = palette.warningText,
                             fontSize = 12.sp,
                         )
                     }
-                }
-                IconButton(
-                    onClick = onRefreshStatus,
-                    enabled = !state.isRefreshing,
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    if (state.isRefreshing) {
-                        CircularProgressIndicator(
-                            color = cs.primary,
-                            strokeWidth = 2.2.dp,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = res.getString(R.string.cd_refresh),
-                            tint = cs.primary,
-                        )
-                    }
-                }
-            }
-
-            val badgeBg: Color
-            val badgeFg: Color
-            val badgeIcon: androidx.compose.ui.graphics.vector.ImageVector
-            val badgeText: String
-
-            when {
-                state.isRefreshing -> {
-                    badgeBg = cs.surfaceVariant
-                    badgeFg = cs.onSurfaceVariant
-                    badgeIcon = Icons.Rounded.Refresh
-                    badgeText = res.getString(R.string.status_checking)
-                }
-                state.wifiState == WifiState.WIFI_DISABLED -> {
-                    badgeBg = cs.errorContainer
-                    badgeFg = cs.onErrorContainer
-                    badgeIcon = Icons.Rounded.WifiOff
-                    badgeText = res.getString(R.string.status_wifi_off)
-                }
-                state.wifiState == WifiState.NOT_CONNECTED_TO_WIFI -> {
-                    badgeBg = cs.errorContainer
-                    badgeFg = cs.onErrorContainer
-                    badgeIcon = Icons.Rounded.WifiOff
-                    badgeText = res.getString(R.string.status_not_wifi)
-                }
-                !state.pcOnline -> {
-                    badgeBg = cs.surfaceVariant
-                    badgeFg = cs.onSurfaceVariant
-                    badgeIcon = Icons.Rounded.Lock
-                    badgeText = res.getString(R.string.status_offline)
-                }
-                locked -> {
-                    badgeBg = palette.lockedBadgeBg
-                    badgeFg = palette.lockedBadgeFg
-                    badgeIcon = Icons.Rounded.Lock
-                    badgeText = res.getString(R.string.status_locked)
-                }
-                else -> {
-                    badgeBg = palette.unlockedBadgeBg
-                    badgeFg = palette.unlockedBadgeFg
-                    badgeIcon = Icons.Rounded.LockOpen
-                    badgeText = res.getString(R.string.status_unlocked)
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(badgeBg)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Icon(
-                    imageVector = badgeIcon,
-                    contentDescription = null,
-                    tint = badgeFg,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = badgeText,
-                    color = badgeFg,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-
-            if (state.pcOnline && state.pcStatus != null) {
-                if (!state.pcStatus.cpInstalled) {
-                    Text(
-                        text = res.getString(R.string.hint_cp_not_installed),
-                        color = palette.warningText,
-                        fontSize = 12.sp,
-                    )
-                } else if (!state.pcStatus.hasPassword) {
-                    Text(
-                        text = res.getString(R.string.hint_no_password),
-                        color = palette.warningText,
-                        fontSize = 12.sp,
-                    )
                 }
             }
         }
@@ -1451,132 +1519,86 @@ private fun HeroUnlockCard(
     onLockClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val locked = state.pcStatus?.locked == true
-    val isUnlockedOnline = state.pcOnline && !locked
-    val showLockButton = !(state.pcOnline && locked)
+    val palette = LocalBioPalette.current
+    val isUnlockedOnline = state.pcOnline && state.pcStatus?.locked == false
 
     Card(
         colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, cs.outlineVariant),
+        shape = RoundedCornerShape(30.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 26.dp, horizontal = 18.dp),
+                .padding(vertical = 38.dp, horizontal = 22.dp),
         ) {
+            val actionTitle = res.getString(
+                if (isUnlockedOnline) R.string.btn_hero_lock_title else R.string.btn_fingerprint_unlock,
+            )
+            val actionSubtitle = res.getString(
+                if (isUnlockedOnline) R.string.btn_hero_lock_subtitle else R.string.btn_fingerprint_subtitle,
+            )
+            val actionIcon = if (isUnlockedOnline) Icons.Rounded.Lock else Icons.Rounded.Fingerprint
+            val actionIconSize = if (isUnlockedOnline) 56.dp else 64.dp
+
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(120.dp)
-                    .clip(CircleShape)
-                    .background(cs.primary)
-                    .clickable(enabled = !state.isBusy) { onUnlockClick() },
+                modifier = Modifier.size(204.dp),
             ) {
-                if (state.isBusy) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Fingerprint,
-                        contentDescription = res.getString(R.string.btn_fingerprint_unlock),
-                        tint = Color.White,
-                        modifier = Modifier.size(66.dp),
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = res.getString(R.string.btn_fingerprint_unlock),
-                color = cs.onSurface,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = res.getString(R.string.btn_fingerprint_subtitle),
-                color = cs.onSurfaceVariant,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-            )
-
-            AnimatedVisibility(
-                visible = showLockButton,
-                enter = fadeIn(),
-                exit = fadeOut(),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    FilledTonalButton(
-                        onClick = onLockClick,
-                        enabled = !state.isBusy && isUnlockedOnline,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = if (isUnlockedOnline) cs.primaryContainer else cs.surfaceVariant,
-                            contentColor = if (isUnlockedOnline) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                            disabledContainerColor = cs.surfaceVariant,
-                            disabledContentColor = cs.onSurfaceVariant,
-                        ),
-                        border = if (isUnlockedOnline) {
-                            BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f))
-                        } else {
-                            null
+                Box(
+                    modifier = Modifier
+                        .size(204.dp)
+                        .clip(
+                            ScallopedShape(
+                                petals = 12,
+                                amplitude = 0.062f,
+                                phaseRadians = (Math.PI / 12.0).toFloat(),
+                            ),
+                        )
+                        .background(cs.primary.copy(alpha = if (palette.isDark) 0.08f else 0.065f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(168.dp)
+                        .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
+                        .background(cs.primary.copy(alpha = if (palette.isDark) 0.17f else 0.14f)),
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(134.dp)
+                        .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
+                        .background(cs.primary)
+                        .clickable(enabled = !state.isBusy) {
+                            if (isUnlockedOnline) onLockClick() else onUnlockClick()
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(if (isUnlockedOnline) 1f else 0.55f),
-                    ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(res.getString(R.string.btn_remote_lock), fontSize = 13.sp)
+                ) {
+                    if (state.isBusy) {
+                        CircularProgressIndicator(color = cs.onPrimary, strokeWidth = 3.dp)
+                    } else {
+                        Icon(
+                            imageVector = actionIcon,
+                            contentDescription = actionTitle,
+                            tint = cs.onPrimary,
+                            modifier = Modifier.size(actionIconSize),
+                        )
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AutoPromptCard(
-    res: Resources,
-    checked: Boolean,
-    onToggleAutoPrompt: (Boolean) -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    Card(
-        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, cs.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                Text(
-                    text = res.getString(R.string.toggle_auto_prompt_title),
-                    color = cs.onSurface,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    text = res.getString(R.string.toggle_auto_prompt_desc),
-                    color = cs.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = onToggleAutoPrompt,
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = cs.primary,
-                    checkedThumbColor = Color.White,
-                ),
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = actionTitle,
+                color = cs.onSurface,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = actionSubtitle,
+                color = cs.onSurfaceVariant,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -1597,8 +1619,7 @@ private fun PairingView(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, cs.outlineVariant),
+        shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1612,8 +1633,8 @@ private fun PairingView(
             Button(
                 onClick = onScanLan,
                 enabled = !state.isScanning,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(46.dp),
             ) {
                 if (state.isScanning) {
                     CircularProgressIndicator(
@@ -1633,7 +1654,7 @@ private fun PairingView(
             for (pc in state.discoveredPcs) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onSelectDiscoveredPc(pc) },
@@ -1679,8 +1700,7 @@ private fun PairingView(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, cs.outlineVariant),
+        shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1701,7 +1721,7 @@ private fun PairingView(
             Button(
                 onClick = onStartPair,
                 enabled = !state.isBusy,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),

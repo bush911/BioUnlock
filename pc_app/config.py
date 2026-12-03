@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 
-APP_VERSION = "1.1.3"
+APP_VERSION = "1.2.0"
 GITHUB_REPO_URL = "https://github.com/bush911/BioUnlock"
 
 CP_CLSID = "{7A8E4B21-9C3D-4F18-B6A2-5D9E1C7F4023}"
@@ -53,6 +53,9 @@ class AppConfig:
     dpapi_password_b64: str = ""
     custom_domain: str = ""
     custom_username: str = ""
+    theme_mode: str = "system"
+    accent_color: str = "emerald"
+    language: str = "system"
     paired_devices: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -77,6 +80,9 @@ class ConfigStore:
                 dpapi_password_b64=str(raw.get("dpapi_password_b64") or ""),
                 custom_domain=str(raw.get("custom_domain") or ""),
                 custom_username=str(raw.get("custom_username") or ""),
+                theme_mode=str(raw.get("theme_mode") or "system"),
+                accent_color=str(raw.get("accent_color") or "emerald"),
+                language=str(raw.get("language") or "system"),
                 paired_devices=dict(raw.get("paired_devices") or {}),
             )
             return cfg
@@ -103,6 +109,13 @@ class ConfigStore:
             self.config.dpapi_password_b64 = dpapi_password_b64
             self.config.custom_domain = custom_domain.strip()
             self.config.custom_username = custom_username.strip()
+            self._write_locked(self.config)
+
+    def set_ui_prefs(self, theme_mode: str, accent_color: str, language: str) -> None:
+        with self._lock:
+            self.config.theme_mode = theme_mode
+            self.config.accent_color = accent_color
+            self.config.language = language
             self._write_locked(self.config)
 
     def clear_password(self) -> None:

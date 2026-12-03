@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
+import math
+import struct
 import sys
 import time
 import tkinter as tk
 import webbrowser
+import zlib
 from pathlib import Path
-from tkinter import messagebox, scrolledtext, ttk
+from tkinter import messagebox, scrolledtext
 
 # Ensure direct execution (`python pc_app/main.py`) resolves `pc_app` package
 _ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -21,16 +25,19 @@ from pc_app.crypto_utils import (
     dpapi_encrypt,
     is_valid_ecdsa_p256_public_key,
 )
+from pc_app.i18n import STRINGS, resolve_lang, tr
 from pc_app.lan_server import BioUnlockLanServer
 from pc_app.pipe_server import BioUnlockPipeServer
 from pc_app.tray_icon import TrayIcon
 from pc_app.windows_utils import (
+    apply_window_titlebar_theme,
     get_autostart_enabled,
     get_current_user_sid,
     get_current_username_display,
     get_lan_ipv4_addresses,
     get_passwordless_only_enabled,
     is_cp_registered,
+    is_windows_dark_mode,
     lock_workstation,
     open_windows_signin_settings,
     run_elevated_powershell,
@@ -39,6 +46,171 @@ from pc_app.windows_utils import (
 
 SINGLE_INSTANCE_MUTEX = r"Local\BioUnlockPC_SingleInstance_Mutex"
 ERROR_ALREADY_EXISTS = 183
+
+ACCENT_SPECS: dict[str, dict[str, str]] = {
+    "emerald": {"light": "#059669", "dark": "#10B981", "dark_title": "#34D399", "sel": "#064E3B"},
+    "blue":    {"light": "#2563EB", "dark": "#3B82F6", "dark_title": "#60A5FA", "sel": "#1E3A8A"},
+    "violet":  {"light": "#7C3AED", "dark": "#8B5CF6", "dark_title": "#A78BFA", "sel": "#4C1D95"},
+    "rose":    {"light": "#E11D48", "dark": "#F43F5E", "dark_title": "#FB7185", "sel": "#881337"},
+    "amber":   {"light": "#D97706", "dark": "#F59E0B", "dark_title": "#FBBF24", "sel": "#78350F"},
+    "slate":   {"light": "#475569", "dark": "#64748B", "dark_title": "#94A3B8", "sel": "#334155"},
+}
+
+DARK_PALETTE = {
+    "bg": "#0A0D0F",
+    "card": "#151A1E",
+    "sub": "#0E1417",
+    "fg": "#F1F5F9",
+    "muted": "#94A3B8",
+    "sec_btn_bg": "#1F262B",
+    "sec_btn_fg": "#E2E8F0",
+    "ok": "#34D399",
+    "warn": "#F87171",
+    "amber": "#FDE68A",
+    "danger_bg": "#7F1D1D",
+    "danger_fg": "#FECACA",
+    "badge_bg": "#FFFFFF",
+    "badge_fg": "#111827",
+    "list_sel_fg": "#FFFFFF",
+    "log_fg": "#CBD5E1",
+}
+
+LIGHT_PALETTE = {
+    "bg": "#F3F5F5",
+    "card": "#FFFFFF",
+    "sub": "#EEF1F4",
+    "fg": "#111827",
+    "muted": "#64748B",
+    "sec_btn_bg": "#E8ECEF",
+    "sec_btn_fg": "#1E293B",
+    "ok": "#059669",
+    "warn": "#DC2626",
+    "amber": "#B45309",
+    "danger_bg": "#FEE2E2",
+    "danger_fg": "#991B1B",
+    "badge_bg": "#FFFFFF",
+    "badge_fg": "#111827",
+    "list_sel_fg": "#FFFFFF",
+    "log_fg": "#1E293B",
+}
+
+
+class RoundedCard(tk.Canvas):
+    """Borderless rounded card container matching Material 3 Expressive style."""
+
+    def __init__(self, parent: tk.Misc, bg_outer: str, bg_card: str, radius: int = 16, pad: int = 12) -> None:
+        super().__init__(parent, bg=bg_outer, highlightthickness=0, bd=0)
+        self._bg_card = bg_card
+        self._radius = radius
+        self._pad = pad
+        self.body = tk.Frame(self, bg=bg_card)
+        self._win_id = self.create_window(pad, pad, window=self.body, anchor="nw")
+        self._rect_id: int | None = None
+        self.bind("<Configure>", self._on_canvas_configure)
+        self.body.bind("<Configure>", self._on_body_configure)
+
+    def _draw_rounded(self, w: int, h: int) -> None:
+        if self._rect_id is not None:
+            self.delete(self._rect_id)
+        if w < 10 or h < 10:
+            return
+        r = min(self._radius, w // 2, h // 2)
+        pts = [
+            r, 0,
+            w - r, 0,
+            w, 0,
+            w, r,
+            w, h - r,
+            w, h,
+            w - r, h,
+            r, h,
+            0, h,
+            0, h - r,
+            0, r,
+            0, 0,
+        ]
+        self._rect_id = self.create_polygon(pts, smooth=True, fill=self._bg_card, outline="")
+        self.tag_lower(self._rect_id)
+
+    def _on_canvas_configure(self, event: tk.Event) -> None:
+        w = max(40, event.width)
+        inner_w = max(20, w - 2 * self._pad)
+        self.itemconfigure(self._win_id, width=inner_w)
+        h = max(self.winfo_height(), self.body.winfo_reqheight() + 2 * self._pad)
+        self._draw_rounded(w, h)
+
+    def _on_body_configure(self, event: tk.Event) -> None:
+        target_h = event.height + 2 * self._pad
+        if target_h != int(self.cget("height") or 0):
+            self.configure(height=target_h)
+        w = max(self.winfo_width(), event.width + 2 * self._pad)
+        self._draw_rounded(w, target_h)
+
+
+def _pt_seg_dist(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    vx, vy = bx - ax, by - ay
+    wx, wy = px - ax, py - ay
+    seg_len_sq = vx * vx + vy * vy
+    t = max(0.0, min(1.0, (wx * vx + wy * vy) / seg_len_sq)) if seg_len_sq > 1e-9 else 0.0
+    dx, dy = px - (ax + t * vx), py - (ay + t * vy)
+    return math.hypot(dx, dy)
+
+
+def _hex_rgb(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+
+def _make_swatch_photo(size: int, bg_hex: str, swatch_hex: str, selected: bool) -> tk.PhotoImage:
+    """Render an anti-aliased circular color swatch PNG into a PhotoImage (no Pillow needed)."""
+    bg_r, bg_g, bg_b = _hex_rgb(bg_hex)
+    sw_r, sw_g, sw_b = _hex_rgb(swatch_hex)
+    cx = cy = (size - 1) / 2.0
+    rows = bytearray()
+
+    for y in range(size):
+        rows.append(0)
+        for x in range(size):
+            dist = math.hypot(x - cx, y - cy)
+            r, g, b = float(bg_r), float(bg_g), float(bg_b)
+
+            if selected:
+                ring_cov = max(0.0, min(1.0, 0.95 + 0.5 - abs(dist - 11.0)))
+                disc_cov = max(0.0, min(1.0, 8.2 + 0.5 - dist))
+                sw_cov = max(ring_cov, disc_cov)
+                r = r * (1.0 - sw_cov) + sw_r * sw_cov
+                g = g * (1.0 - sw_cov) + sw_g * sw_cov
+                b = b * (1.0 - sw_cov) + sw_b * sw_cov
+
+                d1 = _pt_seg_dist(x, y, cx - 3.2, cy + 0.2, cx - 0.8, cy + 2.6)
+                d2 = _pt_seg_dist(x, y, cx - 0.8, cy + 2.6, cx + 3.5, cy - 2.2)
+                chk_cov = max(0.0, min(1.0, 0.85 + 0.5 - min(d1, d2)))
+                if chk_cov > 0.0:
+                    r = r * (1.0 - chk_cov) + 255.0 * chk_cov
+                    g = g * (1.0 - chk_cov) + 255.0 * chk_cov
+                    b = b * (1.0 - chk_cov) + 255.0 * chk_cov
+            else:
+                disc_cov = max(0.0, min(1.0, 9.2 + 0.5 - dist))
+                r = r * (1.0 - disc_cov) + sw_r * disc_cov
+                g = g * (1.0 - disc_cov) + sw_g * disc_cov
+                b = b * (1.0 - disc_cov) + sw_b * disc_cov
+
+            rows.extend((int(round(r)), int(round(g)), int(round(b))))
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    idat = zlib.compress(bytes(rows), 9)
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", idat)
+        + _png_chunk(b"IEND", b"")
+    )
+    return tk.PhotoImage(data=base64.b64encode(png_bytes).decode("ascii"))
 
 
 def get_app_dir() -> Path:
@@ -89,19 +261,6 @@ class BioUnlockApp:
         except Exception:
             pass
 
-        self.root = tk.Tk()
-        self.root.title("BioUnlock PC")
-        self.root.geometry("780x780")
-        self.root.minsize(700, 680)
-        self.root.configure(bg="#0B1114")
-
-        self._icon_path = find_icon_path()
-        if self._icon_path is not None:
-            try:
-                self.root.iconbitmap(default=str(self._icon_path))
-            except Exception:
-                pass
-
         self.config_store = ConfigStore()
         self.pairing_manager = PairingManager()
         self.pipe_server = BioUnlockPipeServer(
@@ -115,12 +274,28 @@ class BioUnlockApp:
             on_log=self._log_threadsafe,
             on_ui_refresh=self._schedule_refresh,
         )
+
+        self.root = tk.Tk()
+        self.root.geometry("780x850")
+        self.root.minsize(720, 740)
+
+        self._icon_path = find_icon_path()
+        if self._icon_path is not None:
+            try:
+                self.root.iconbitmap(default=str(self._icon_path))
+            except Exception:
+                pass
+
+        lang = self._active_lang()
         self.tray = TrayIcon(
-            tooltip="BioUnlock PC (双击打开面板)",
+            tooltip=tr(lang, "tray_tooltip"),
             on_show=lambda: self.root.after(0, self.show_window),
             on_lock=lambda: self.root.after(0, self._test_lock),
             on_exit=lambda: self.root.after(0, self.quit_app),
             icon_path=self._icon_path,
+            show_label=tr(lang, "tray_show"),
+            lock_label=tr(lang, "tray_lock"),
+            exit_label=tr(lang, "tray_exit"),
         )
 
         self._autostart_var = tk.BooleanVar(value=get_autostart_enabled())
@@ -128,6 +303,10 @@ class BioUnlockApp:
         self._domain_var = tk.StringVar(value=self.config_store.config.custom_domain)
         self._user_var = tk.StringVar(value=self.config_store.config.custom_username)
         self._guide_win: tk.Toplevel | None = None
+        self._main_frame: tk.Frame | None = None
+        self._log_lines: list[str] = []
+        self._displayed_device_ids: list[str] = []
+        self._swatch_imgs: list[tk.PhotoImage] = []
 
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
@@ -143,42 +322,123 @@ class BioUnlockApp:
             self.root.withdraw()
 
         self._log_threadsafe(
-            f"BioUnlock PC v{APP_VERSION} 启动完成。当前账户: {get_current_username_display()} (SID: {get_current_user_sid()})"
+            tr(
+                self._active_lang(),
+                "log_started",
+                ver=APP_VERSION,
+                user=get_current_username_display(),
+                sid=get_current_user_sid(),
+            )
         )
 
-    def _build_ui(self) -> None:
-        style = ttk.Style()
+    def _active_lang(self) -> str:
+        return resolve_lang(self.config_store.config.language)
+
+    def _is_dark(self) -> bool:
+        mode = self.config_store.config.theme_mode
+        if mode == "dark":
+            return True
+        if mode == "light":
+            return False
+        return is_windows_dark_mode()
+
+    def _palette(self) -> tuple[bool, dict[str, str]]:
+        is_dark = self._is_dark()
+        base = dict(DARK_PALETTE if is_dark else LIGHT_PALETTE)
+        accent_key = self.config_store.config.accent_color
+        spec = ACCENT_SPECS.get(accent_key) or ACCENT_SPECS["emerald"]
+        base["primary"] = spec["dark"] if is_dark else spec["light"]
+        base["accent_title"] = spec["dark_title"] if is_dark else spec["light"]
+        base["list_sel"] = spec["sel"]
+        return is_dark, base
+
+    def _t(self, key: str, **kwargs) -> str:
+        return tr(self._active_lang(), key, **kwargs)
+
+    def _apply_titlebar_theme(self, is_dark: bool, bg_hex: str) -> None:
         try:
-            style.theme_use("clam")
+            self.root.update_idletasks()
+            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+            apply_window_titlebar_theme(hwnd, is_dark, bg_hex)
         except Exception:
             pass
-        style.configure("Card.TFrame", background="#162225")
-        style.configure("Bg.TFrame", background="#0B1114")
-        style.configure("Title.TLabel", background="#0B1114", foreground="#F8FAFC", font=("Microsoft YaHei UI", 16, "bold"))
-        style.configure("Sub.TLabel", background="#0B1114", foreground="#94A3B8", font=("Microsoft YaHei UI", 9))
-        style.configure("CardTitle.TLabel", background="#162225", foreground="#34D399", font=("Microsoft YaHei UI", 11, "bold"))
-        style.configure("CardText.TLabel", background="#162225", foreground="#E2E8F0", font=("Microsoft YaHei UI", 9))
-        style.configure("CardMuted.TLabel", background="#162225", foreground="#94A3B8", font=("Microsoft YaHei UI", 9))
-        style.configure("Warn.TLabel", background="#162225", foreground="#F87171", font=("Microsoft YaHei UI", 9, "bold"))
-        style.configure("Ok.TLabel", background="#162225", foreground="#34D399", font=("Microsoft YaHei UI", 9, "bold"))
 
-        main = ttk.Frame(self.root, style="Bg.TFrame", padding=14)
+    def _rebuild_ui(self) -> None:
+        if self._guide_win is not None and self._guide_win.winfo_exists():
+            self._guide_win.destroy()
+            self._guide_win = None
+        if self._main_frame is not None:
+            self._main_frame.destroy()
+            self._main_frame = None
+        self._build_ui()
+        self._refresh_status()
+
+    def _set_theme(self, mode: str) -> None:
+        if mode not in ("system", "light", "dark"):
+            mode = "system"
+        if self.config_store.config.theme_mode == mode:
+            return
+        self.config_store.set_ui_prefs(mode, self.config_store.config.accent_color, self.config_store.config.language)
+        self._rebuild_ui()
+
+    def _select_accent(self, key: str) -> None:
+        if self.config_store.config.accent_color == key:
+            return
+        self.config_store.set_ui_prefs(self.config_store.config.theme_mode, key, self.config_store.config.language)
+        self._rebuild_ui()
+
+    def _set_language(self, lang_code: str) -> None:
+        if lang_code not in ("system", "zh", "en"):
+            lang_code = "system"
+        if self.config_store.config.language == lang_code:
+            return
+        self.config_store.set_ui_prefs(self.config_store.config.theme_mode, self.config_store.config.accent_color, lang_code)
+        lang = self._active_lang()
+        self.tray.update_labels(
+            tr(lang, "tray_tooltip"),
+            tr(lang, "tray_show"),
+            tr(lang, "tray_lock"),
+            tr(lang, "tray_exit"),
+        )
+        self._rebuild_ui()
+
+    def _build_ui(self) -> None:
+        self._swatch_imgs = []
+        is_dark, pal = self._palette()
+        self._pal = pal
+        self._is_dark_flag = is_dark
+        bg = pal["bg"]
+        card_bg = pal["card"]
+        sub_bg = pal["sub"]
+        fg = pal["fg"]
+        muted = pal["muted"]
+        primary = pal["primary"]
+        accent_title = pal["accent_title"]
+        sec_bg = pal["sec_btn_bg"]
+        sec_fg = pal["sec_btn_fg"]
+
+        self.root.title(self._t("app_title"))
+        self.root.configure(bg=bg)
+        self._apply_titlebar_theme(is_dark, bg)
+
+        main = tk.Frame(self.root, bg=bg, padx=16, pady=12)
         main.pack(fill=tk.BOTH, expand=True)
+        self._main_frame = main
 
-        # Header with emerald badges & quick actions
-        hdr = ttk.Frame(main, style="Bg.TFrame")
-        hdr.pack(fill=tk.X, pady=(0, 10))
+        # Header top row
+        hdr = tk.Frame(main, bg=bg)
+        hdr.pack(fill=tk.X, pady=(0, 8))
 
-        hdr_top = ttk.Frame(hdr, style="Bg.TFrame")
+        hdr_top = tk.Frame(hdr, bg=bg)
         hdr_top.pack(fill=tk.X)
 
-        title_wrap = ttk.Frame(hdr_top, style="Bg.TFrame")
+        title_wrap = tk.Frame(hdr_top, bg=bg)
         title_wrap.pack(side=tk.LEFT, anchor=tk.W)
-        ttk.Label(title_wrap, text="BioUnlock PC", style="Title.TLabel").pack(side=tk.LEFT)
+        tk.Label(title_wrap, text=self._t("app_title"), bg=bg, fg=fg, font=("Microsoft YaHei UI", 16, "bold")).pack(side=tk.LEFT)
         tk.Label(
             title_wrap,
             text=f" v{APP_VERSION} ",
-            bg="#059669",
+            bg=primary,
             fg="#FFFFFF",
             font=("Microsoft YaHei UI", 8, "bold"),
             padx=5,
@@ -187,273 +447,366 @@ class BioUnlockApp:
         tk.Label(
             title_wrap,
             text=" GPL-3.0 ",
-            bg="#F8FAFC",
-            fg="#111827",
+            bg=pal["badge_bg"],
+            fg=pal["badge_fg"],
             font=("Microsoft YaHei UI", 8, "bold"),
             padx=5,
             pady=1,
         ).pack(side=tk.LEFT)
 
-        hdr_btns = ttk.Frame(hdr_top, style="Bg.TFrame")
+        hdr_btns = tk.Frame(hdr_top, bg=bg)
         hdr_btns.pack(side=tk.RIGHT)
-        tk.Button(
-            hdr_btns,
-            text="使用指南",
-            command=self._show_guide_dialog,
-            bg="#233438",
-            fg="#E2E8F0",
-            relief=tk.FLAT,
-            padx=9,
-            pady=3,
-        ).pack(side=tk.LEFT, padx=(0, 6))
-        tk.Button(
-            hdr_btns,
-            text="GitHub",
-            command=lambda: webbrowser.open(GITHUB_REPO_URL),
-            bg="#233438",
-            fg="#6EE7B7",
-            relief=tk.FLAT,
-            padx=9,
-            pady=3,
-        ).pack(side=tk.LEFT, padx=(0, 6))
-        tk.Button(
-            hdr_btns,
-            text="隐藏到托盘",
-            command=self.hide_to_tray,
-            bg="#1C2A2E",
-            fg="#CBD5E1",
-            relief=tk.FLAT,
-            padx=9,
-            pady=3,
-        ).pack(side=tk.LEFT)
+        for txt, color_fg, cmd in (
+            (self._t("btn_guide"), sec_fg, self._show_guide_dialog),
+            (self._t("btn_github"), accent_title, lambda: webbrowser.open(GITHUB_REPO_URL)),
+            (self._t("btn_hide_tray"), sec_fg, self.hide_to_tray),
+        ):
+            tk.Button(
+                hdr_btns,
+                text=txt,
+                command=cmd,
+                bg=sec_bg,
+                fg=color_fg,
+                activebackground=sec_bg,
+                activeforeground=color_fg,
+                relief=tk.FLAT,
+                font=("Microsoft YaHei UI", 9),
+                padx=9,
+                pady=3,
+                cursor="hand2",
+            ).pack(side=tk.LEFT, padx=(6, 0))
 
-        ttk.Label(
+        # Subtitle row (full width so English copy never clips right-side controls)
+        tk.Label(
             hdr,
-            text="局域网硬件签名手机指纹解锁 · Windows 密码仅以 DPAPI 加密存本地，绝不上传云端",
-            style="Sub.TLabel",
-        ).pack(anchor=tk.W, pady=(4, 0))
+            text=self._t("subtitle"),
+            bg=bg,
+            fg=muted,
+            anchor=tk.W,
+            font=("Microsoft YaHei UI", 9),
+        ).pack(fill=tk.X, pady=(4, 6))
+
+        # Dedicated Appearance & Language toolbar card
+        pref_wrap = RoundedCard(hdr, bg_outer=bg, bg_card=card_bg, radius=14, pad=7)
+        pref_wrap.pack(fill=tk.X, pady=(0, 2))
+        pref_card = pref_wrap.body
+
+        cur_theme = self.config_store.config.theme_mode
+        if cur_theme not in ("system", "light", "dark"):
+            cur_theme = "system"
+        cur_lang = self.config_store.config.language
+        if cur_lang not in ("system", "zh", "en"):
+            cur_lang = "system"
+
+        for side, lbl_key, prefix, options, current, on_pick in (
+            (tk.LEFT, "theme_label", "theme", ("system", "light", "dark"), cur_theme, self._set_theme),
+            (tk.RIGHT, "lang_label", "lang", ("system", "zh", "en"), cur_lang, self._set_language),
+        ):
+            area = tk.Frame(pref_card, bg=card_bg)
+            area.pack(side=side)
+            tk.Label(
+                area,
+                text=self._t(lbl_key),
+                bg=card_bg,
+                fg=muted,
+                font=("Microsoft YaHei UI", 8),
+            ).pack(side=tk.LEFT, padx=(0, 6))
+            seg = tk.Frame(area, bg=sub_bg, padx=2, pady=2)
+            seg.pack(side=tk.LEFT)
+            for opt in options:
+                active = current == opt
+                tk.Button(
+                    seg,
+                    text=self._t(f"{prefix}_{opt}"),
+                    command=lambda v=opt, cb=on_pick: cb(v),
+                    bg=primary if active else sub_bg,
+                    fg="#FFFFFF" if active else muted,
+                    activebackground=primary if active else sec_bg,
+                    activeforeground="#FFFFFF" if active else fg,
+                    relief=tk.FLAT,
+                    bd=0,
+                    font=("Microsoft YaHei UI", 8, "bold") if active else ("Microsoft YaHei UI", 8),
+                    padx=8,
+                    pady=2,
+                    cursor="hand2",
+                ).pack(side=tk.LEFT, padx=1)
+
+        swatch_wrap = tk.Frame(pref_card, bg=card_bg)
+        swatch_wrap.pack(expand=True)
+        cur_accent = self.config_store.config.accent_color
+        for key, spec in ACCENT_SPECS.items():
+            swatch = spec["dark"] if is_dark else spec["light"]
+            img = _make_swatch_photo(26, card_bg, swatch, selected=(key == cur_accent))
+            self._swatch_imgs.append(img)
+            lbl = tk.Label(swatch_wrap, image=img, bg=card_bg, bd=0, padx=0, pady=0, cursor="hand2")
+            lbl.pack(side=tk.LEFT, padx=3)
+            lbl.bind("<Button-1>", lambda _e, k=key: self._select_accent(k))
 
         # 1. System & Safety card
-        sys_card = ttk.Frame(main, style="Card.TFrame", padding=12)
-        sys_card.pack(fill=tk.X, pady=(0, 10))
-        ttk.Label(sys_card, text="1. 系统状态与安全开关", style="CardTitle.TLabel").pack(anchor=tk.W, pady=(0, 6))
+        sys_wrap = RoundedCard(main, bg_outer=bg, bg_card=card_bg, radius=16, pad=12)
+        sys_wrap.pack(fill=tk.X, pady=(0, 8))
+        sys_card = sys_wrap.body
+        tk.Label(sys_card, text=self._t("sec_system"), bg=card_bg, fg=accent_title, font=("Microsoft YaHei UI", 10, "bold")).pack(anchor=tk.W, pady=(0, 6))
 
-        self._hello_row = ttk.Frame(sys_card, style="Card.TFrame")
+        self._hello_row = tk.Frame(sys_card, bg=card_bg)
         self._hello_row.pack(fill=tk.X, pady=2)
-        self._hello_status_lbl = ttk.Label(self._hello_row, text="检查中...", style="CardText.TLabel", wraplength=540)
+        self._hello_status_lbl = tk.Label(
+            self._hello_row,
+            text=self._t("hello_checking"),
+            bg=card_bg,
+            fg=fg,
+            font=("Microsoft YaHei UI", 9, "bold"),
+            justify=tk.LEFT,
+            anchor=tk.W,
+            wraplength=540,
+        )
         self._hello_status_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Button(
             self._hello_row,
-            text="打开系统登录选项",
+            text=self._t("btn_signin_options"),
             command=self._open_signin_options,
-            bg="#233438",
-            fg="#F8FAFC",
+            bg=sec_bg,
+            fg=sec_fg,
             relief=tk.FLAT,
+            font=("Microsoft YaHei UI", 9),
             padx=10,
             pady=3,
+            cursor="hand2",
         ).pack(side=tk.RIGHT)
 
-        self._cp_row = ttk.Frame(sys_card, style="Card.TFrame")
-        self._cp_row.pack(fill=tk.X, pady=(6, 2))
-        self._cp_status_lbl = ttk.Label(self._cp_row, text="锁屏插件状态检查中...", style="CardText.TLabel")
+        cp_row = tk.Frame(sys_card, bg=card_bg)
+        cp_row.pack(fill=tk.X, pady=(6, 2))
+        self._cp_status_lbl = tk.Label(
+            cp_row,
+            text=self._t("cp_checking"),
+            bg=card_bg,
+            fg=fg,
+            font=("Microsoft YaHei UI", 9, "bold"),
+            anchor=tk.W,
+        )
         self._cp_status_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Button(
-            self._cp_row,
-            text="卸载锁屏插件(管理员)",
+            cp_row,
+            text=self._t("btn_uninstall_cp"),
             command=self._uninstall_cp,
-            bg="#7F1D1D",
-            fg="#FECACA",
+            bg=pal["danger_bg"],
+            fg=pal["danger_fg"],
             relief=tk.FLAT,
+            font=("Microsoft YaHei UI", 9),
             padx=8,
             pady=3,
+            cursor="hand2",
         ).pack(side=tk.RIGHT, padx=(6, 0))
         tk.Button(
-            self._cp_row,
-            text="安装锁屏插件(管理员)",
+            cp_row,
+            text=self._t("btn_install_cp"),
             command=self._install_cp,
-            bg="#059669",
+            bg=primary,
             fg="#FFFFFF",
             relief=tk.FLAT,
+            font=("Microsoft YaHei UI", 9),
             padx=8,
             pady=3,
+            cursor="hand2",
         ).pack(side=tk.RIGHT)
 
-        autostart_row = ttk.Frame(sys_card, style="Card.TFrame")
+        autostart_row = tk.Frame(sys_card, bg=card_bg)
         autostart_row.pack(fill=tk.X, pady=(8, 0))
-        self._autostart_chk = tk.Checkbutton(
+        tk.Checkbutton(
             autostart_row,
-            text="开机自动启动 BioUnlock PC（初次测试期建议关闭：如无法解锁，重启电脑即自动恢复原生 PIN 登录）",
+            text=self._t("autostart_label"),
             variable=self._autostart_var,
             command=self._toggle_autostart,
-            bg="#162225",
-            fg="#FDE68A",
-            selectcolor="#0E171A",
-            activebackground="#162225",
-            activeforeground="#FDE68A",
+            bg=card_bg,
+            fg=pal["amber"],
+            selectcolor=sub_bg,
+            activebackground=card_bg,
+            activeforeground=pal["amber"],
             font=("Microsoft YaHei UI", 9, "bold"),
             wraplength=690,
             justify=tk.LEFT,
-        )
-        self._autostart_chk.pack(anchor=tk.W)
+        ).pack(anchor=tk.W)
 
         # 2. Windows Credentials card
-        cred_card = ttk.Frame(main, style="Card.TFrame", padding=12)
-        cred_card.pack(fill=tk.X, pady=(0, 10))
-        ttk.Label(cred_card, text="2. Windows 账户凭据（供锁屏放行）", style="CardTitle.TLabel").pack(anchor=tk.W, pady=(0, 6))
+        cred_wrap = RoundedCard(main, bg_outer=bg, bg_card=card_bg, radius=16, pad=12)
+        cred_wrap.pack(fill=tk.X, pady=(0, 8))
+        cred_card = cred_wrap.body
+        tk.Label(cred_card, text=self._t("sec_creds"), bg=card_bg, fg=accent_title, font=("Microsoft YaHei UI", 10, "bold")).pack(anchor=tk.W, pady=(0, 6))
 
-        self._pwd_status_lbl = ttk.Label(cred_card, text="", style="CardText.TLabel")
+        self._pwd_status_lbl = tk.Label(cred_card, text="", bg=card_bg, fg=fg, font=("Microsoft YaHei UI", 9, "bold"), anchor=tk.W)
         self._pwd_status_lbl.pack(anchor=tk.W, pady=(0, 6))
 
-        pwd_row = ttk.Frame(cred_card, style="Card.TFrame")
+        pwd_row = tk.Frame(cred_card, bg=card_bg)
         pwd_row.pack(fill=tk.X, pady=2)
-        ttk.Label(pwd_row, text="微软账户 / Windows 密码（非 PIN）:", style="CardText.TLabel").pack(side=tk.LEFT)
+        tk.Label(pwd_row, text=self._t("pwd_label"), bg=card_bg, fg=fg, font=("Microsoft YaHei UI", 9)).pack(side=tk.LEFT)
         tk.Entry(
             pwd_row,
             textvariable=self._password_var,
             show="*",
-            bg="#0E171A",
-            fg="#F8FAFC",
-            insertbackground="#F8FAFC",
+            bg=sub_bg,
+            fg=fg,
+            insertbackground=fg,
             relief=tk.FLAT,
-            width=26,
-        ).pack(side=tk.LEFT, padx=8, ipady=3)
+            width=24,
+        ).pack(side=tk.LEFT, padx=8, ipady=4)
         tk.Button(
             pwd_row,
-            text="DPAPI 加密保存",
+            text=self._t("btn_save_pwd"),
             command=self._save_password,
-            bg="#059669",
+            bg=primary,
             fg="#FFFFFF",
             relief=tk.FLAT,
+            font=("Microsoft YaHei UI", 9),
             padx=10,
             pady=3,
+            cursor="hand2",
         ).pack(side=tk.LEFT, padx=(0, 6))
         tk.Button(
             pwd_row,
-            text="清除密码",
+            text=self._t("btn_clear_pwd"),
             command=self._clear_password,
-            bg="#233438",
-            fg="#F8FAFC",
+            bg=sec_bg,
+            fg=sec_fg,
             relief=tk.FLAT,
+            font=("Microsoft YaHei UI", 9),
             padx=8,
             pady=3,
+            cursor="hand2",
         ).pack(side=tk.LEFT)
 
-        opt_row = ttk.Frame(cred_card, style="Card.TFrame")
+        opt_row = tk.Frame(cred_card, bg=card_bg)
         opt_row.pack(fill=tk.X, pady=(6, 0))
-        ttk.Label(opt_row, text="可选自定义域/用户名（留空自动读取锁屏用户）:", style="CardMuted.TLabel").pack(side=tk.LEFT)
+        tk.Label(opt_row, text=self._t("custom_cred_label"), bg=card_bg, fg=muted, font=("Microsoft YaHei UI", 9)).pack(side=tk.LEFT)
         tk.Entry(
             opt_row,
             textvariable=self._domain_var,
-            bg="#0E171A",
-            fg="#CBD5E1",
-            insertbackground="#F8FAFC",
+            bg=sub_bg,
+            fg=fg,
+            insertbackground=fg,
             relief=tk.FLAT,
-            width=16,
-        ).pack(side=tk.LEFT, padx=(8, 4), ipady=2)
-        ttk.Label(opt_row, text="\\", style="CardMuted.TLabel").pack(side=tk.LEFT)
+            width=15,
+        ).pack(side=tk.LEFT, padx=(8, 4), ipady=3)
+        tk.Label(opt_row, text="\\", bg=card_bg, fg=muted, font=("Microsoft YaHei UI", 9)).pack(side=tk.LEFT)
         tk.Entry(
             opt_row,
             textvariable=self._user_var,
-            bg="#0E171A",
-            fg="#CBD5E1",
-            insertbackground="#F8FAFC",
+            bg=sub_bg,
+            fg=fg,
+            insertbackground=fg,
             relief=tk.FLAT,
-            width=22,
-        ).pack(side=tk.LEFT, padx=(4, 0), ipady=2)
+            width=20,
+        ).pack(side=tk.LEFT, padx=(4, 0), ipady=3)
 
         # 3. Pairing & Devices card
-        pair_card = ttk.Frame(main, style="Card.TFrame", padding=12)
-        pair_card.pack(fill=tk.X, pady=(0, 10))
-        ttk.Label(pair_card, text="3. 局域网连接与手机配对", style="CardTitle.TLabel").pack(anchor=tk.W, pady=(0, 6))
+        pair_wrap = RoundedCard(main, bg_outer=bg, bg_card=card_bg, radius=16, pad=12)
+        pair_wrap.pack(fill=tk.X, pady=(0, 8))
+        pair_card = pair_wrap.body
+        tk.Label(pair_card, text=self._t("sec_pairing"), bg=card_bg, fg=accent_title, font=("Microsoft YaHei UI", 10, "bold")).pack(anchor=tk.W, pady=(0, 6))
 
-        self._net_lbl = ttk.Label(pair_card, text="", style="CardText.TLabel")
+        self._net_lbl = tk.Label(pair_card, text="", bg=card_bg, fg=fg, font=("Microsoft YaHei UI", 9), anchor=tk.W)
         self._net_lbl.pack(anchor=tk.W, pady=(0, 6))
 
-        pair_ctrl = ttk.Frame(pair_card, style="Card.TFrame")
+        pair_ctrl = tk.Frame(pair_card, bg=card_bg)
         pair_ctrl.pack(fill=tk.X, pady=2)
         tk.Button(
             pair_ctrl,
-            text="生成 6 位配对码",
+            text=self._t("btn_gen_code"),
             command=self._generate_pairing_code,
-            bg="#059669",
+            bg=primary,
             fg="#FFFFFF",
             relief=tk.FLAT,
             padx=12,
             pady=5,
             font=("Microsoft YaHei UI", 9, "bold"),
+            cursor="hand2",
         ).pack(side=tk.LEFT)
         self._pair_code_lbl = tk.Label(
             pair_ctrl,
-            text="未开启配对",
-            bg="#162225",
-            fg="#34D399",
+            text=self._t("pair_inactive"),
+            bg=card_bg,
+            fg=muted,
             font=("Consolas", 14, "bold"),
             padx=12,
         )
         self._pair_code_lbl.pack(side=tk.LEFT)
         tk.Button(
             pair_ctrl,
-            text="测试立即锁屏",
+            text=self._t("btn_test_lock"),
             command=self._test_lock,
             bg="#D97706",
             fg="#FFFFFF",
             relief=tk.FLAT,
+            font=("Microsoft YaHei UI", 9),
             padx=10,
             pady=5,
+            cursor="hand2",
         ).pack(side=tk.RIGHT)
 
-        dev_hdr = ttk.Frame(pair_card, style="Card.TFrame")
+        dev_hdr = tk.Frame(pair_card, bg=card_bg)
         dev_hdr.pack(fill=tk.X, pady=(8, 2))
-        ttk.Label(dev_hdr, text="已配对手机:", style="CardMuted.TLabel").pack(side=tk.LEFT)
+        tk.Label(dev_hdr, text=self._t("paired_devices"), bg=card_bg, fg=muted, font=("Microsoft YaHei UI", 9)).pack(side=tk.LEFT)
         tk.Button(
             dev_hdr,
-            text="取消选中设备配对",
+            text=self._t("btn_unpair"),
             command=self._remove_selected_device,
-            bg="#233438",
-            fg="#F8FAFC",
+            bg=sec_bg,
+            fg=sec_fg,
             relief=tk.FLAT,
+            font=("Microsoft YaHei UI", 9),
             padx=8,
             pady=2,
+            cursor="hand2",
         ).pack(side=tk.RIGHT)
 
         self._device_list = tk.Listbox(
             pair_card,
             height=3,
-            bg="#0E171A",
-            fg="#E2E8F0",
-            selectbackground="#064E3B",
+            bg=sub_bg,
+            fg=fg,
+            selectbackground=pal["list_sel"],
+            selectforeground=pal["list_sel_fg"],
             relief=tk.FLAT,
+            highlightthickness=0,
             font=("Microsoft YaHei UI", 9),
         )
         self._device_list.pack(fill=tk.X, pady=(2, 0))
 
         # 4. Log card
-        log_card = ttk.Frame(main, style="Card.TFrame", padding=12)
-        log_card.pack(fill=tk.BOTH, expand=True)
-        log_hdr = ttk.Frame(log_card, style="Card.TFrame")
+        log_wrap = RoundedCard(main, bg_outer=bg, bg_card=card_bg, radius=16, pad=12)
+        log_wrap.pack(fill=tk.BOTH, expand=True)
+        log_card = log_wrap.body
+        log_hdr = tk.Frame(log_card, bg=card_bg)
         log_hdr.pack(fill=tk.X, pady=(0, 4))
-        ttk.Label(log_hdr, text="运行日志", style="CardTitle.TLabel").pack(side=tk.LEFT)
+        tk.Label(log_hdr, text=self._t("sec_log"), bg=card_bg, fg=accent_title, font=("Microsoft YaHei UI", 10, "bold")).pack(side=tk.LEFT)
         tk.Button(
             log_hdr,
-            text="刷新状态",
+            text=self._t("btn_refresh"),
             command=self._refresh_status,
-            bg="#233438",
-            fg="#F8FAFC",
+            bg=sec_bg,
+            fg=sec_fg,
             relief=tk.FLAT,
+            font=("Microsoft YaHei UI", 9),
             padx=8,
             pady=2,
+            cursor="hand2",
         ).pack(side=tk.RIGHT)
 
         self._log_text = scrolledtext.ScrolledText(
             log_card,
-            height=8,
-            bg="#0E171A",
-            fg="#CBD5E1",
+            height=6,
+            bg=sub_bg,
+            fg=pal["log_fg"],
             relief=tk.FLAT,
+            highlightthickness=0,
             font=("Consolas", 9),
             state=tk.DISABLED,
         )
         self._log_text.pack(fill=tk.BOTH, expand=True)
+        if self._log_lines:
+            self._log_text.configure(state=tk.NORMAL)
+            self._log_text.insert(tk.END, "".join(self._log_lines))
+            self._log_text.see(tk.END)
+            self._log_text.configure(state=tk.DISABLED)
 
     def _show_guide_dialog(self) -> None:
         if self._guide_win is not None and self._guide_win.winfo_exists():
@@ -461,70 +814,68 @@ class BioUnlockApp:
             self._guide_win.focus_force()
             return
 
+        is_dark, pal = self._palette()
         win = tk.Toplevel(self.root)
         self._guide_win = win
-        win.title("BioUnlock PC 使用指南")
-        win.geometry("620x520")
-        win.configure(bg="#0B1114")
+        win.title(self._t("guide_title"))
+        win.geometry("620x500")
+        win.configure(bg=pal["bg"])
         win.transient(self.root)
         if self._icon_path is not None:
             try:
                 win.iconbitmap(str(self._icon_path))
             except Exception:
                 pass
+        try:
+            win.update_idletasks()
+            hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+            apply_window_titlebar_theme(hwnd, is_dark, pal["bg"])
+        except Exception:
+            pass
 
-        frame = ttk.Frame(win, style="Card.TFrame", padding=16)
-        frame.pack(fill=tk.BOTH, expand=True, padx=14, pady=14)
-        ttk.Label(frame, text="BioUnlock PC 快速使用指南", style="CardTitle.TLabel").pack(anchor=tk.W, pady=(0, 8))
+        card_wrap = RoundedCard(win, bg_outer=pal["bg"], bg_card=pal["card"], radius=16, pad=14)
+        card_wrap.pack(fill=tk.BOTH, expand=True, padx=14, pady=14)
+        frame = card_wrap.body
+        tk.Label(frame, text=self._t("guide_header"), bg=pal["card"], fg=pal["accent_title"], font=("Microsoft YaHei UI", 11, "bold")).pack(anchor=tk.W, pady=(0, 8))
 
         guide_box = scrolledtext.ScrolledText(
             frame,
             wrap=tk.WORD,
-            bg="#0E171A",
-            fg="#E2E8F0",
+            bg=pal["sub"],
+            fg=pal["fg"],
             relief=tk.FLAT,
+            highlightthickness=0,
             font=("Microsoft YaHei UI", 10),
             padx=12,
             pady=10,
         )
         guide_box.pack(fill=tk.BOTH, expand=True)
-        guide_text = (
-            "1. 电脑端软件与锁屏插件的关系\n"
-            "• BioUnlockPC.exe 是后台服务与控制面板；BioUnlockCP.dll 是 Windows 原生锁屏插件。\n"
-            "• 两者需配合工作：点击主界面「安装锁屏插件(管理员)」即可自动注册 BioUnlockCP.dll 并放行防火墙端口（47891/TCP、47892/UDP）。\n\n"
-            "2. 初次配置步骤\n"
-            "• 关闭 Windows「登录选项」中的「仅允许对此设备上的 Microsoft 账户使用 Windows Hello 登录」。\n"
-            "• 在第 2 栏输入您的微软账户 / Windows 登录密码（注意不是 PIN 码），密码仅以 Windows DPAPI 加密存放在本机配置中。\n"
-            "• 手机与电脑连接同一 Wi-Fi 后，点击「生成 6 位配对码」，在手机 App 扫描完成绑定。\n\n"
-            "3. 日常使用与安全兜底\n"
-            "• 点击窗口右上角关闭 (×) 会自动隐藏到系统托盘后台待命，双击托盘图标可重新打开。\n"
-            "• 电脑 DHCP 换 IP 或开启 Wi-Fi 随机 MAC 均不影响已配对设备，手机端会自动重搜定位。\n"
-            "• 若遇到无法解锁，锁屏界面始终保留 Windows 原生 PIN；重启电脑后如未开自启则插件自动休眠。\n"
-        )
-        guide_box.insert("1.0", guide_text)
+        guide_box.insert("1.0", self._t("guide_body"))
         guide_box.configure(state=tk.DISABLED)
 
-        btn_row = ttk.Frame(frame, style="Card.TFrame")
+        btn_row = tk.Frame(frame, bg=pal["card"])
         btn_row.pack(fill=tk.X, pady=(10, 0))
         tk.Button(
             btn_row,
-            text="访问 GitHub 仓库",
+            text=self._t("guide_visit_github"),
             command=lambda: webbrowser.open(GITHUB_REPO_URL),
-            bg="#233438",
-            fg="#6EE7B7",
+            bg=pal["sec_btn_bg"],
+            fg=pal["accent_title"],
             relief=tk.FLAT,
             padx=10,
             pady=4,
+            cursor="hand2",
         ).pack(side=tk.LEFT)
         tk.Button(
             btn_row,
-            text="关闭",
+            text=self._t("btn_close"),
             command=win.destroy,
-            bg="#059669",
+            bg=pal["primary"],
             fg="#FFFFFF",
             relief=tk.FLAT,
             padx=16,
             pady=4,
+            cursor="hand2",
         ).pack(side=tk.RIGHT)
 
     def _log_threadsafe(self, msg: str) -> None:
@@ -532,6 +883,11 @@ class BioUnlockApp:
         line = f"[{stamp}] {msg}\n"
 
         def append() -> None:
+            self._log_lines.append(line)
+            if len(self._log_lines) > 400:
+                self._log_lines = self._log_lines[-400:]
+            if not hasattr(self, "_log_text") or not self._log_text.winfo_exists():
+                return
             self._log_text.configure(state=tk.NORMAL)
             self._log_text.insert(tk.END, line)
             self._log_text.see(tk.END)
@@ -549,61 +905,50 @@ class BioUnlockApp:
             pass
 
     def _refresh_status(self) -> None:
+        pal = self._pal
         hello_only = get_passwordless_only_enabled()
         if hello_only:
-            self._hello_status_lbl.configure(
-                text="⚠ 检测到系统开启了「仅允许对此设备上的 Microsoft 账户使用 Windows Hello 登录」，请点击右侧关闭它，否则锁屏无法放行！",
-                style="Warn.TLabel",
-            )
+            self._hello_status_lbl.configure(text=self._t("hello_warn"), fg=pal["warn"])
         else:
-            self._hello_status_lbl.configure(
-                text="✔ 系统「仅允许 Windows Hello 登录」已关闭，兼容密码凭据解锁",
-                style="Ok.TLabel",
-            )
+            self._hello_status_lbl.configure(text=self._t("hello_ok"), fg=pal["ok"])
 
         cp_ok = is_cp_registered()
         dll_built = find_cp_dll() is not None
         if cp_ok:
-            pipe_state = "锁屏界面已连接" if self.pipe_server.is_locked else "等待锁屏"
-            self._cp_status_lbl.configure(
-                text=f"✔ 锁屏插件 BioUnlockCP.dll 已注册安装 ({pipe_state})",
-                style="Ok.TLabel",
-            )
+            pipe_state = self._t("cp_pipe_connected") if self.pipe_server.is_locked else self._t("cp_pipe_waiting")
+            self._cp_status_lbl.configure(text=self._t("cp_ok", state=pipe_state), fg=pal["ok"])
         elif dll_built:
-            self._cp_status_lbl.configure(
-                text="⚠ 锁屏插件尚未安装到 System32，请点击右侧「安装锁屏插件」",
-                style="Warn.TLabel",
-            )
+            self._cp_status_lbl.configure(text=self._t("cp_uninstalled"), fg=pal["warn"])
         else:
-            self._cp_status_lbl.configure(
-                text="⚠ 未找到 BioUnlockCP.dll（请将其放在程序同目录或先运行 build_cp.ps1 编译）",
-                style="Warn.TLabel",
-            )
+            self._cp_status_lbl.configure(text=self._t("cp_missing_dll"), fg=pal["warn"])
 
         has_pwd = bool(self.config_store.config.dpapi_password_b64)
         if has_pwd:
-            self._pwd_status_lbl.configure(text="✔ Windows 密码已通过本机 DPAPI 加密保存", style="Ok.TLabel")
+            self._pwd_status_lbl.configure(text=self._t("pwd_ok"), fg=pal["ok"])
         else:
-            self._pwd_status_lbl.configure(text="⚠ 尚未保存 Windows 账户密码（请在下方输入您的微软账户密码）", style="Warn.TLabel")
+            self._pwd_status_lbl.configure(text=self._t("pwd_missing"), fg=pal["warn"])
 
         ips = get_lan_ipv4_addresses()
-        ip_str = ", ".join(ips) if ips else "未检测到局域网 IP"
+        ip_str = ", ".join(ips) if ips else self._t("net_no_ip")
         self._net_lbl.configure(
-            text=f"本机局域网地址: {ip_str}   |   HTTP 端口: {self.lan_server.actual_http_port}   |   电脑名: {self.config_store.config.pc_name}"
+            text=self._t("net_info", ips=ip_str, port=self.lan_server.actual_http_port, pc=self.config_store.config.pc_name)
         )
 
         self._device_list.delete(0, tk.END)
-        self._displayed_device_ids: list[str] = []
+        self._displayed_device_ids = []
         for dev in self.config_store.list_devices():
             self._displayed_device_ids.append(dev.deviceId)
-            self._device_list.insert(tk.END, f"{dev.deviceName}   (ID: {dev.deviceId[:12]}...  配对时间: {dev.pairedAt[:19]})")
+            self._device_list.insert(
+                tk.END,
+                self._t("paired_item", name=dev.deviceName, id=dev.deviceId[:12], time=dev.pairedAt[:19]),
+            )
 
     def _tick_pairing_timer(self) -> None:
         code, rem = self.pairing_manager.get_active()
         if code:
-            self._pair_code_lbl.configure(text=f"{code}  ({rem}s 有效)", fg="#34D399")
+            self._pair_code_lbl.configure(text=self._t("pair_active", code=code, rem=rem), fg=self._pal["accent_title"])
         else:
-            self._pair_code_lbl.configure(text="未开启配对", fg="#94A3B8")
+            self._pair_code_lbl.configure(text=self._t("pair_inactive"), fg=self._pal["muted"])
         self.root.after(1000, self._tick_pairing_timer)
 
     def _toggle_autostart(self) -> None:
@@ -611,68 +956,73 @@ class BioUnlockApp:
         try:
             script_arg = None if getattr(sys, "frozen", False) else Path(__file__).resolve()
             set_autostart_enabled(want, script_arg)
-            self._log_threadsafe(f"已{'开启' if want else '关闭'}开机自动启动")
+            self._log_threadsafe(self._t("log_autostart_on" if want else "log_autostart_off"))
         except Exception as exc:
             self._autostart_var.set(get_autostart_enabled())
-            messagebox.showerror("设置失败", f"修改开机自启注册表失败: {exc}")
+            messagebox.showerror(self._t("err_title"), self._t("msg_autostart_err", err=exc))
 
     def _open_signin_options(self) -> None:
         try:
             open_windows_signin_settings()
         except Exception as exc:
-            messagebox.showerror("打开失败", f"无法打开 Windows 登录选项: {exc}")
+            messagebox.showerror(self._t("err_title"), self._t("msg_signin_err", err=exc))
 
     def _install_cp(self) -> None:
         if find_cp_dll() is None:
             messagebox.showwarning(
-                "未找到 DLL",
-                f"未在 {get_app_dir()} 或 output 目录中找到 BioUnlockCP.dll。\n"
-                "请确保便携包内的 BioUnlockCP.dll 与本程序位于同一目录，或先运行 scripts\\build_cp.ps1 编译。",
+                self._t("msg_dll_missing_title"),
+                self._t("msg_dll_missing_body", dir=get_app_dir()),
             )
             return
         script_path = find_script("install_cp.ps1")
         if script_path is None:
-            messagebox.showerror("未找到脚本", "缺少 install_cp.ps1 安装脚本，请确认发行包文件完整。")
+            messagebox.showerror(
+                self._t("msg_script_missing_title"),
+                self._t("msg_script_missing_body", name="install_cp.ps1"),
+            )
             return
         ok = run_elevated_powershell(script_path)
         if ok:
-            self._log_threadsafe("已请求管理员权限运行 install_cp.ps1，完成后请点击刷新状态。")
+            self._log_threadsafe(self._t("log_install_uac"))
             self.root.after(2500, self._refresh_status)
 
     def _uninstall_cp(self) -> None:
         script_path = find_script("uninstall_cp.ps1")
         if script_path is None:
-            messagebox.showerror("未找到脚本", "缺少 uninstall_cp.ps1 卸载脚本，请确认发行包文件完整。")
+            messagebox.showerror(
+                self._t("msg_script_missing_title"),
+                self._t("msg_script_missing_body", name="uninstall_cp.ps1"),
+            )
             return
         ok = run_elevated_powershell(script_path)
         if ok:
-            self._log_threadsafe("已请求管理员权限运行 uninstall_cp.ps1，完成后请点击刷新状态。")
+            self._log_threadsafe(self._t("log_uninstall_uac"))
             self.root.after(2500, self._refresh_status)
 
     def _save_password(self) -> None:
         pwd = self._password_var.get()
         if not pwd:
-            messagebox.showwarning("提示", "请输入您的 Windows 登录密码（注意不是 4/6 位 PIN 码）。")
+            messagebox.showwarning(self._t("warn_title"), self._t("msg_pwd_empty"))
             return
         try:
             enc = dpapi_encrypt(pwd)
             self.config_store.set_credentials(enc, self._domain_var.get(), self._user_var.get())
             self._password_var.set("")
-            self._log_threadsafe("Windows 密码已使用 DPAPI 加密保存到本地配置。")
+            self._log_threadsafe(self._t("log_pwd_saved"))
             self._refresh_status()
         except Exception as exc:
-            messagebox.showerror("保存失败", f"DPAPI 加密失败: {exc}")
+            messagebox.showerror(self._t("err_title"), self._t("msg_dpapi_err", err=exc))
 
     def _clear_password(self) -> None:
         self.config_store.clear_password()
         self._password_var.set("")
-        self._log_threadsafe("已清除本地保存的密码。")
+        self._log_threadsafe(self._t("log_pwd_cleared"))
         self._refresh_status()
 
     def _generate_pairing_code(self) -> None:
         code, ttl = self.pairing_manager.start_pairing()
-        self._log_threadsafe(f"已生成 6 位配对码: {code} (有效期 {int(ttl)} 秒)")
-        self._pair_code_lbl.configure(text=f"{code}  ({int(ttl)}s 有效)", fg="#34D399")
+        self._log_threadsafe(self._t("log_pair_code", code=code, ttl=int(ttl)))
+        self._pair_code_lbl.configure(text=self._t("pair_active", code=code, rem=int(ttl)), fg=self._pal["accent_title"])
 
     def _remove_selected_device(self) -> None:
         sel = self._device_list.curselection()
@@ -682,20 +1032,20 @@ class BioUnlockApp:
         if idx < len(self._displayed_device_ids):
             dev_id = self._displayed_device_ids[idx]
             if self.config_store.remove_device(dev_id):
-                self._log_threadsafe(f"已取消设备配对: {dev_id}")
+                self._log_threadsafe(self._t("log_unpaired", id=dev_id))
                 self._refresh_status()
 
     def _test_lock(self) -> None:
         if not is_cp_registered():
             if not messagebox.askyesno(
-                "锁屏插件尚未安装",
-                "检测到 BioUnlockCP.dll 尚未安装。锁屏后本次需要您手动输入 PIN 解锁。\n是否仍要立即测试锁屏？",
+                self._t("msg_lock_no_cp_title"),
+                self._t("msg_lock_no_cp_body"),
             ):
                 return
         elif not self.config_store.config.dpapi_password_b64:
             if not messagebox.askyesno(
-                "尚未保存密码",
-                "您还没有保存 Windows 登录密码，手机将无法完成自动解锁（可用 PIN 兜底）。\n确定立即锁屏吗？",
+                self._t("msg_lock_no_pwd_title"),
+                self._t("msg_lock_no_pwd_body"),
             ):
                 return
         lock_workstation()
@@ -732,6 +1082,9 @@ def _run_self_check() -> int:
     if ico is None or not ico.exists():
         print(f"SELF_CHECK_FAIL: missing icon at {ico}", file=sys.stderr)
         return 2
+    if set(STRINGS["zh"].keys()) != set(STRINGS["en"].keys()):
+        print("SELF_CHECK_FAIL: i18n key mismatch", file=sys.stderr)
+        return 5
     secret = "BioUnlockSelfCheck#2026"
     if dpapi_decrypt(dpapi_encrypt(secret)) != secret:
         print("SELF_CHECK_FAIL: DPAPI round-trip mismatch", file=sys.stderr)
@@ -739,6 +1092,23 @@ def _run_self_check() -> int:
     if is_valid_ecdsa_p256_public_key("not-valid-key"):
         print("SELF_CHECK_FAIL: key validator false positive", file=sys.stderr)
         return 4
+    tmp_root: tk.Tk | None = None
+    try:
+        tmp_root = tk.Tk()
+        tmp_root.withdraw()
+        img = _make_swatch_photo(26, "#FFFFFF", "#059669", True)
+        if img.width() != 26 or img.height() != 26:
+            print("SELF_CHECK_FAIL: swatch photo dimensions mismatch", file=sys.stderr)
+            return 6
+    except Exception as exc:
+        print(f"SELF_CHECK_FAIL: swatch photo render failed: {exc}", file=sys.stderr)
+        return 6
+    finally:
+        if tmp_root is not None:
+            try:
+                tmp_root.destroy()
+            except Exception:
+                pass
     print(f"SELF_CHECK_OK v{APP_VERSION} icon={ico}")
     return 0
 
@@ -753,8 +1123,8 @@ def _acquire_single_instance_mutex() -> tuple[int, bool]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="BioUnlock PC Companion App")
-    parser.add_argument("--minimized", action="store_true", help="启动时最小化到系统托盘")
-    parser.add_argument("--self-check", action="store_true", help="运行打包自检后立即退出")
+    parser.add_argument("--minimized", action="store_true", help="Start minimized to tray")
+    parser.add_argument("--self-check", action="store_true", help="Run packaged self-check and exit")
     args = parser.parse_args()
 
     if args.self_check:
@@ -764,9 +1134,10 @@ def main() -> None:
     if already_running:
         if mutex_handle:
             ctypes.windll.kernel32.CloseHandle(mutex_handle)
+        lang = resolve_lang("system")
         ctypes.windll.user32.MessageBoxW(
             0,
-            "BioUnlock PC 已在后台运行，请点击任务栏右下角系统托盘图标打开窗口。",
+            tr(lang, "msg_already_running"),
             "BioUnlock PC",
             0x40,
         )

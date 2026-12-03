@@ -24,7 +24,7 @@
 - **Windows DPAPI Local Credential Storage**: Your Windows account password **never leaves your PC or enters the network**. It is encrypted at rest on your PC using Windows DPAPI bound to your user account, and the lock-screen Named Pipe enforces a strict `PIPE_SDDL` ACL (`SYSTEM` & owner only).
 - **Resilient to DHCP & Random MACs**: Pairing relies on a persistent PC UUID and hardware public keys, so randomized Wi-Fi MAC addresses never break pairing. If your PC gets a new DHCP IP, refreshing or unlocking automatically rediscovers the PC over LAN UDP broadcast.
 - **Remote Lock & Safe PIN Fallback**: Remotely lock your unlocked PC with one tap. Windows Hello PIN and password tiles always remain accessible on the lock screen; if autostart is kept disabled, rebooting leaves the plugin dormant as an automatic fail-safe.
-- **Lightweight Bilingual UI**: Built with Material Design 3 in Jetpack Compose featuring System / Light / Dark themes, dynamic English / Simplified Chinese switching, and zero background services or extra permissions.
+- **Customizable Bilingual UI**: Built with Material Design 3 Expressive on Android and a matching themed Windows 11 companion app — supporting System / Light / Dark modes, preset accent colors (plus Android 12+ Material You dynamic color), dynamic English / Simplified Chinese switching on both ends, and zero background services on Android.
 
 ---
 
@@ -34,14 +34,14 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/images/screenshot_android_light_en.png" alt="Android Light English" width="230" /></td>
-    <td align="center"><img src="docs/images/screenshot_android_dark_zh.png" alt="Android Dark Chinese" width="230" /></td>
-    <td align="center"><img src="docs/images/screenshot_android_options.png" alt="Android Options" width="230" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_unlock.png" alt="PC Locked - Tap to Unlock" height="500" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_lock.png" alt="PC Unlocked - Tap to Lock" height="500" /></td>
+    <td align="center"><img src="docs/images/screenshot_android_tools.png" alt="Tools - Pairing, Theme Colors & Settings" height="500" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>Light Mode · English · PC Locked</sub></td>
-    <td align="center"><sub>Dark Mode · Chinese · PC Unlocked (Remote Lock)</sub></td>
-    <td align="center"><sub>Options (M3 Segmented Theme/Language &amp; About)</sub></td>
+    <td align="center"><sub>PC Locked · Tap to Unlock</sub></td>
+    <td align="center"><sub>PC Unlocked · Tap to Lock</sub></td>
+    <td align="center"><sub>Tools (Pairing, Theme Colors &amp; Settings)</sub></td>
   </tr>
 </table>
 
@@ -49,7 +49,7 @@
 
 <img src="docs/images/screenshot_pc.png" alt="BioUnlock Windows PC App" width="640" />
 <br />
-<sub>Windows 11 PC Companion App (Tray Service, Status &amp; Pairing)</sub>
+<sub>Windows 11 PC Companion App (Themes, Accent Colors, EN/ZH &amp; Pairing)</sub>
 
 </div>
 
@@ -96,16 +96,16 @@ Download the latest artifacts from **[GitHub Releases](https://github.com/bush91
 ### 2. Set Up Windows 11 PC
 1. Extract `BioUnlock-PC-vX.X.X-win64.zip` into a permanent local folder (do not launch inside a ZIP preview window).
 2. Run **`BioUnlockPC.exe`**:
-   - Click **"打开系统登录选项"** (Open Windows Sign-in Options) and turn **OFF** *"For improved security, only allow Windows Hello sign-in for Microsoft accounts on this device"*.
-   - Click **"安装锁屏插件(管理员)"** (Install Lock Screen Plugin) and approve the UAC prompt to copy `BioUnlockCP.dll` to `System32`, register its COM CLSID, and open Private/Domain firewall ports (TCP `47891` & UDP `47892`).
-   - Enter your **Windows / Microsoft account password** (NOT your PIN) and click **"DPAPI 加密保存"** (Save with DPAPI).
+   - Click **"Sign-in Options"** and turn **OFF** *"For improved security, only allow Windows Hello sign-in for Microsoft accounts on this device"*.
+   - Click **"Install Plugin (Admin)"** and approve the UAC prompt to copy `BioUnlockCP.dll` to `System32`, register its COM CLSID, and open Private/Domain firewall ports (TCP `47891` & UDP `47892`).
+   - Enter your **Windows / Microsoft account password** (NOT your PIN) and click **"Save with DPAPI"**.
    - **Safety tip**: Leave autostart unchecked until you confirm unlocking works reliably after locking with `Win + L`.
 
 ### 3. Pair & Unlock from Android
 1. Install `BioUnlock-vX.X.X-release.apk` on your phone and connect both devices to the **same Wi-Fi network**.
-2. Click **"生成 6 位配对码"** (Generate 6-digit pairing code) on the PC app (valid for 60 seconds).
+2. Click **"Generate 6-Digit Code"** on the PC app (valid for 60 seconds).
 3. Open BioUnlock on your phone, tap **Scan LAN for PCs**, select your PC, enter the 6-digit code, and tap **Verify Fingerprint & Pair**.
-4. Whenever your PC is locked, open BioUnlock and tap the fingerprint button to unlock instantly.
+4. Whenever your PC is locked, open BioUnlock and tap the center fingerprint badge to unlock instantly; when your PC is unlocked and online, the hero badge switches to lock mode so one tap locks it remotely.
 
 ---
 
@@ -164,7 +164,7 @@ Requires Python 3.11+ (verified on Python 3.13):
 ```powershell
 pip install -r .\pc_app\requirements.txt
 
-# Run PC unit tests (6 tests)
+# Run PC unit tests (7 tests)
 python -m unittest discover -s .\pc_app\tests -v
 
 # Run from source
