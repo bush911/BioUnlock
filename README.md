@@ -47,7 +47,7 @@
 
 <br />
 
-<img src="docs/images/screenshot_pc.png" alt="BioUnlock Windows PC App" width="640" />
+<img src="docs/images/screenshot_pc_companion.png" alt="BioUnlock Windows PC App" width="640" />
 <br />
 <sub>Windows 11 PC Companion App (Themes, Accent Colors, EN/ZH &amp; Pairing)</sub>
 

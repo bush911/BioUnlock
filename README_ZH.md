@@ -47,7 +47,7 @@
 
 <br />
 
-<img src="docs/images/screenshot_pc.png" alt="BioUnlock Windows PC App" width="640" />
+<img src="docs/images/screenshot_pc_companion.png" alt="BioUnlock Windows PC App" width="640" />
 <br />
 <sub>Windows 11 PC 端伴侣程序（支持深浅主题、多色强调、中英切换与配对管理）</sub>
 
