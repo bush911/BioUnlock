@@ -45,6 +45,15 @@
     <string name="btn_fingerprint_subtitle">Fresh hardware-backed Keystore signature per unlock</string>
     <string name="btn_hero_lock_title">Tap to Lock PC</string>
     <string name="btn_hero_lock_subtitle">Lock your PC remotely over encrypted LAN</string>
+    <string name="hero_offline_title">PC Offline</string>
+    <string name="hero_offline_sub_wifi_off">Wi-Fi is turned off. Please enable Wi-Fi and connect to the same network as your PC.</string>
+    <string name="hero_offline_sub_not_wifi">Not connected to Wi-Fi. Please join the same Wi-Fi network as your PC.</string>
+    <string name="hero_offline_sub_unreachable">Unable to connect. Please make sure your phone and PC are on the same Wi-Fi network.</string>
+    <string name="hero_offline_sub_unpaired">This phone is no longer paired on the PC. Please re-pair in Tools.</string>
+    <string name="hero_connecting_title">Connecting to PC…</string>
+    <string name="hero_connecting_subtitle">Checking LAN connection with your paired PC…</string>
+    <string name="btn_retry_connection">Retry Connection</string>
+    <string name="btn_retrying_connection">Checking…</string>
     <string name="toggle_auto_prompt_title">Auto-prompt fingerprint on launch</string>
     <string name="toggle_auto_prompt_desc">Prompt automatically when PC is locked</string>
 

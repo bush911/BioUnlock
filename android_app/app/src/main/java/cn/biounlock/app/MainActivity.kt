@@ -16,6 +16,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +70,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,11 +78,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -110,6 +125,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 enum class AppScreen { HOME, TOOLS, ABOUT }
 
@@ -127,6 +143,9 @@ data class MainUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
     val feedbackText: String = "",
     val feedbackIsError: Boolean = false,
+    val offlineUnpaired: Boolean = false,
+    val isBiometricShowing: Boolean = false,
+    val feedbackSeq: Int = 0,
     // Pairing fields
     val discoveredPcs: List<DiscoveredPc> = emptyList(),
     val hostInput: String = "",
@@ -202,14 +221,14 @@ class MainActivity : FragmentActivity() {
                 if (currentWifi != WifiState.CONNECTED) {
                     mainHandler.removeCallbacks(wifiReconnectRunnable)
                     refreshSeq.incrementAndGet()
-                    val res = currentRes()
                     uiState = uiState.copy(
                         wifiState = currentWifi,
                         isRefreshing = false,
                         pcOnline = false,
                         pcStatus = null,
-                        feedbackText = wifiMessage(res, currentWifi),
-                        feedbackIsError = true,
+                        offlineUnpaired = false,
+                        feedbackText = "",
+                        feedbackIsError = false,
                     )
                 }
             }
@@ -392,6 +411,15 @@ class MainActivity : FragmentActivity() {
         WifiState.CONNECTED -> ""
     }
 
+    private fun isOfflineFailure(err: Throwable): Boolean {
+        if (NetworkUtils.getWifiState(this) != WifiState.CONNECTED) return true
+        return err is LanException && (
+            err.kind == LanErrorKind.TIMEOUT ||
+                err.kind == LanErrorKind.UNREACHABLE ||
+                err.kind == LanErrorKind.UNKNOWN_DEVICE
+            )
+    }
+
     private fun localizeServerCode(res: Resources, rawCode: String?): String? {
         val key = LanProtocol.resolveServerCode(rawCode) ?: return null
         return when (key) {
@@ -486,7 +514,6 @@ class MainActivity : FragmentActivity() {
         silentRetryCount: Int = 0,
     ) {
         val pc = uiState.pairedPc ?: return
-        val res = currentRes()
         val wState = NetworkUtils.getWifiState(this)
         if (wState != WifiState.CONNECTED) {
             refreshSeq.incrementAndGet()
@@ -495,8 +522,9 @@ class MainActivity : FragmentActivity() {
                 isRefreshing = false,
                 pcOnline = false,
                 pcStatus = null,
-                feedbackText = wifiMessage(res, wState),
-                feedbackIsError = true,
+                offlineUnpaired = false,
+                feedbackText = "",
+                feedbackIsError = false,
             )
             return
         }
@@ -580,10 +608,12 @@ class MainActivity : FragmentActivity() {
                         pcOnline = true,
                         wifiState = WifiState.CONNECTED,
                         isRefreshing = false,
+                        offlineUnpaired = false,
                         hostInput = updatedPc.host,
                         portInput = updatedPc.port.toString(),
                         feedbackText = newFeedback,
                         feedbackIsError = newIsError,
+                        feedbackSeq = if (autoUpdatedIp) uiState.feedbackSeq + 1 else uiState.feedbackSeq,
                     )
                     if (allowAutoPrompt && st.locked && uiState.autoPromptBiometric && !hasAutoPromptedThisSession) {
                         hasAutoPromptedThisSession = true
@@ -595,8 +625,9 @@ class MainActivity : FragmentActivity() {
                         isRefreshing = false,
                         pcOnline = false,
                         pcStatus = null,
-                        feedbackText = formatLanFailure(latestRes, activePc.host, activePc.port, failure),
-                        feedbackIsError = true,
+                        offlineUnpaired = (failure as? LanException)?.kind == LanErrorKind.UNKNOWN_DEVICE,
+                        feedbackText = "",
+                        feedbackIsError = false,
                     )
                 }
             }
@@ -649,8 +680,11 @@ class MainActivity : FragmentActivity() {
         if (wState != WifiState.CONNECTED) {
             uiState = uiState.copy(
                 wifiState = wState,
-                feedbackText = wifiMessage(res, wState),
-                feedbackIsError = true,
+                pcOnline = false,
+                pcStatus = null,
+                offlineUnpaired = false,
+                feedbackText = "",
+                feedbackIsError = false,
             )
             return
         }
@@ -675,13 +709,17 @@ class MainActivity : FragmentActivity() {
                         isBusy = false,
                         feedbackText = latestRes.getString(R.string.msg_host_updated, updated.host, updated.port),
                         feedbackIsError = false,
+                        feedbackSeq = uiState.feedbackSeq + 1,
                     )
                     refreshPairedStatus(allowAutoPrompt = false, userInitiated = false, autoRediscoverOnFail = false)
                 } else {
                     uiState = uiState.copy(
                         isBusy = false,
-                        feedbackText = latestRes.getString(R.string.msg_pc_rediscover_not_found, pc.pcName),
-                        feedbackIsError = true,
+                        pcOnline = false,
+                        pcStatus = null,
+                        offlineUnpaired = false,
+                        feedbackText = "",
+                        feedbackIsError = false,
                     )
                 }
             }
@@ -701,6 +739,7 @@ class MainActivity : FragmentActivity() {
             portInput = port.toString(),
             feedbackText = currentRes().getString(R.string.msg_host_updated, host, port),
             feedbackIsError = false,
+            feedbackSeq = uiState.feedbackSeq + 1,
         )
         refreshPairedStatus(allowAutoPrompt = false, userInitiated = false, autoRediscoverOnFail = false)
     }
@@ -854,7 +893,15 @@ class MainActivity : FragmentActivity() {
         val res = currentRes()
         val wState = NetworkUtils.getWifiState(this)
         if (wState != WifiState.CONNECTED) {
-            uiState = uiState.copy(wifiState = wState, feedbackText = wifiMessage(res, wState), feedbackIsError = true)
+            uiState = uiState.copy(
+                wifiState = wState,
+                isBusy = false,
+                pcOnline = false,
+                pcStatus = null,
+                offlineUnpaired = false,
+                feedbackText = "",
+                feedbackIsError = false,
+            )
             return
         }
 
@@ -944,6 +991,7 @@ class MainActivity : FragmentActivity() {
                                             isBusy = false,
                                             feedbackText = localizeUnlockResult(r, actionRes),
                                             feedbackIsError = !actionRes.ok,
+                                            feedbackSeq = uiState.feedbackSeq + 1,
                                         )
                                         if (actionRes.ok) {
                                             confirmStatusAfterAction(activePc, expectedLocked = false)
@@ -951,14 +999,26 @@ class MainActivity : FragmentActivity() {
                                             refreshPairedStatus(allowAutoPrompt = false, userInitiated = false, autoRediscoverOnFail = false)
                                         }
                                     }.onFailure { err ->
-                                        uiState = uiState.copy(
-                                            isBusy = false,
-                                            feedbackText = r.getString(
-                                                R.string.msg_unlock_failed,
-                                                formatLanFailure(r, activePc.host, activePc.port, err),
-                                            ),
-                                            feedbackIsError = true,
-                                        )
+                                        if (isOfflineFailure(err)) {
+                                            uiState = uiState.copy(
+                                                isBusy = false,
+                                                wifiState = NetworkUtils.getWifiState(this@MainActivity),
+                                                pcOnline = false,
+                                                pcStatus = null,
+                                                offlineUnpaired = (err as? LanException)?.kind == LanErrorKind.UNKNOWN_DEVICE,
+                                                feedbackText = "",
+                                                feedbackIsError = false,
+                                            )
+                                        } else {
+                                            uiState = uiState.copy(
+                                                isBusy = false,
+                                                feedbackText = r.getString(
+                                                    R.string.msg_unlock_failed,
+                                                    formatLanFailure(r, activePc.host, activePc.port, err),
+                                                ),
+                                                feedbackIsError = true,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -968,14 +1028,26 @@ class MainActivity : FragmentActivity() {
                         },
                     )
                 }.onFailure { err ->
-                    uiState = uiState.copy(
-                        isBusy = false,
-                        feedbackText = latestRes.getString(
-                            R.string.msg_challenge_failed,
-                            formatLanFailure(latestRes, activePc.host, activePc.port, err),
-                        ),
-                        feedbackIsError = true,
-                    )
+                    if (isOfflineFailure(err)) {
+                        uiState = uiState.copy(
+                            isBusy = false,
+                            wifiState = NetworkUtils.getWifiState(this@MainActivity),
+                            pcOnline = false,
+                            pcStatus = null,
+                            offlineUnpaired = (err as? LanException)?.kind == LanErrorKind.UNKNOWN_DEVICE,
+                            feedbackText = "",
+                            feedbackIsError = false,
+                        )
+                    } else {
+                        uiState = uiState.copy(
+                            isBusy = false,
+                            feedbackText = latestRes.getString(
+                                R.string.msg_challenge_failed,
+                                formatLanFailure(latestRes, activePc.host, activePc.port, err),
+                            ),
+                            feedbackIsError = true,
+                        )
+                    }
                 }
             }
         }
@@ -987,7 +1059,15 @@ class MainActivity : FragmentActivity() {
         val res = currentRes()
         val wState = NetworkUtils.getWifiState(this)
         if (wState != WifiState.CONNECTED) {
-            uiState = uiState.copy(wifiState = wState, feedbackText = wifiMessage(res, wState), feedbackIsError = true)
+            uiState = uiState.copy(
+                wifiState = wState,
+                isBusy = false,
+                pcOnline = false,
+                pcStatus = null,
+                offlineUnpaired = false,
+                feedbackText = "",
+                feedbackIsError = false,
+            )
             return
         }
 
@@ -1011,6 +1091,7 @@ class MainActivity : FragmentActivity() {
                         isBusy = false,
                         feedbackText = localizeLockResult(r, actionRes),
                         feedbackIsError = !actionRes.ok,
+                        feedbackSeq = uiState.feedbackSeq + 1,
                     )
                     if (actionRes.ok) {
                         confirmStatusAfterAction(pc, expectedLocked = true)
@@ -1018,14 +1099,26 @@ class MainActivity : FragmentActivity() {
                         refreshPairedStatus(allowAutoPrompt = false, userInitiated = false, autoRediscoverOnFail = false)
                     }
                 }.onFailure { err ->
-                    uiState = uiState.copy(
-                        isBusy = false,
-                        feedbackText = r.getString(
-                            R.string.msg_lock_failed,
-                            formatLanFailure(r, pc.host, pc.port, err),
-                        ),
-                        feedbackIsError = true,
-                    )
+                    if (isOfflineFailure(err)) {
+                        uiState = uiState.copy(
+                            isBusy = false,
+                            wifiState = NetworkUtils.getWifiState(this@MainActivity),
+                            pcOnline = false,
+                            pcStatus = null,
+                            offlineUnpaired = (err as? LanException)?.kind == LanErrorKind.UNKNOWN_DEVICE,
+                            feedbackText = "",
+                            feedbackIsError = false,
+                        )
+                    } else {
+                        uiState = uiState.copy(
+                            isBusy = false,
+                            feedbackText = r.getString(
+                                R.string.msg_lock_failed,
+                                formatLanFailure(r, pc.host, pc.port, err),
+                            ),
+                            feedbackIsError = true,
+                        )
+                    }
                 }
             }
         }
@@ -1040,6 +1133,7 @@ class MainActivity : FragmentActivity() {
             pcStatus = null,
             pcOnline = false,
             isRefreshing = false,
+            offlineUnpaired = false,
             currentScreen = AppScreen.HOME,
             hostInput = "",
             portInput = "47891",
@@ -1063,6 +1157,7 @@ class MainActivity : FragmentActivity() {
     ) {
         if (isFinishing || isDestroyed) return
         isBiometricPromptShowing = true
+        uiState = uiState.copy(isBiometricShowing = true)
 
         val executor = ContextCompat.getMainExecutor(this)
         val prompt = BiometricPrompt(
@@ -1071,6 +1166,7 @@ class MainActivity : FragmentActivity() {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     isBiometricPromptShowing = false
+                    uiState = uiState.copy(isBiometricShowing = false)
                     val unlockedSig = result.cryptoObject?.signature
                     if (unlockedSig != null) {
                         onSuccess(unlockedSig)
@@ -1081,11 +1177,21 @@ class MainActivity : FragmentActivity() {
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     isBiometricPromptShowing = false
+                    if (errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                        errorCode == BiometricPrompt.ERROR_CANCELED
+                    ) {
+                        uiState = uiState.copy(
+                            isBusy = false,
+                            isBiometricShowing = false,
+                            feedbackText = "",
+                            feedbackIsError = false,
+                        )
+                        return
+                    }
+                    uiState = uiState.copy(isBiometricShowing = false)
                     val latestRes = currentRes()
                     val msg = when (errorCode) {
-                        BiometricPrompt.ERROR_USER_CANCELED,
-                        BiometricPrompt.ERROR_NEGATIVE_BUTTON,
-                        BiometricPrompt.ERROR_CANCELED -> latestRes.getString(R.string.bio_canceled)
                         BiometricPrompt.ERROR_LOCKOUT -> latestRes.getString(R.string.bio_err_lockout)
                         BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> latestRes.getString(R.string.bio_err_lockout_permanent)
                         BiometricPrompt.ERROR_TIMEOUT -> latestRes.getString(R.string.bio_err_timeout)
@@ -1118,25 +1224,15 @@ private object ThumbZoneArrangement : Arrangement.Vertical {
     override val spacing = 14.dp
     override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
         val gapPx = spacing.roundToPx()
-        val used = sizes.sum() + gapPx * (sizes.size - 1).coerceAtLeast(0)
-        val extra = (totalSize - used).coerceAtLeast(0)
-        var y = 0
         if (sizes.size == 2) {
-            val topExtra = (extra * 0.45f).toInt()
-            for (i in sizes.indices) {
-                if (i == 1) y += topExtra
-                outPositions[i] = y
-                y += sizes[i] + gapPx
-            }
+            outPositions[0] = 0
+            val bottomMargin = (totalSize * 0.09f).toInt()
+            val minHeroY = sizes[0] + gapPx
+            val targetHeroY = totalSize - sizes[1] - bottomMargin
+            outPositions[1] = maxOf(minHeroY, targetHeroY)
         } else {
-            val topExtra = (extra * 0.58f).toInt()
-            val bottomExtra = extra - topExtra
+            var y = 0
             for (i in sizes.indices) {
-                if (i == 1 && sizes.size >= 3) {
-                    y += topExtra
-                } else if (i == 2 && sizes.size >= 3) {
-                    y += bottomExtra
-                }
                 outPositions[i] = y
                 y += sizes[i] + gapPx
             }
@@ -1179,7 +1275,7 @@ private fun BioUnlockHomeScreen(
             verticalArrangement = if (state.pairedPc != null) ThumbZoneArrangement else Arrangement.spacedBy(16.dp),
         ) {
             // Top Group: Minimal Header + Dismissible Banner + Dashboard PC Status Card
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1212,41 +1308,76 @@ private fun BioUnlockHomeScreen(
                     }
                 }
 
-                // Dismissible feedback banner
+                // Dismissible feedback banner with automatic fade-out once settled positive status appears
+                val showBanner = state.feedbackText.isNotBlank() && (state.pairedPc == null || state.pcOnline)
+                val canAutoDismiss = state.pairedPc != null &&
+                    showBanner &&
+                    !state.feedbackIsError &&
+                    !state.isBusy &&
+                    !state.isScanning &&
+                    !state.isBiometricShowing
+
+                LaunchedEffect(state.feedbackSeq, state.feedbackText, canAutoDismiss) {
+                    if (canAutoDismiss) {
+                        delay(2800L)
+                        onDismissFeedback()
+                    }
+                }
+
+                var bannerSnapshot by remember { mutableStateOf(state.feedbackText to state.feedbackIsError) }
                 if (state.feedbackText.isNotBlank()) {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (state.feedbackIsError) cs.errorContainer else cs.primaryContainer,
-                        ),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                    bannerSnapshot = state.feedbackText to state.feedbackIsError
+                }
+
+                AnimatedVisibility(
+                    visible = showBanner,
+                    enter = expandVertically(
+                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                        expandFrom = Alignment.Top,
+                    ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 180)) + shrinkVertically(
+                        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                        shrinkTowards = Alignment.Top,
+                    ),
+                ) {
+                    val (bannerText, bannerIsError) = bannerSnapshot
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (bannerIsError) cs.errorContainer else cs.primaryContainer,
+                            ),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = state.feedbackText,
-                                color = if (state.feedbackIsError) cs.onErrorContainer else cs.onPrimaryContainer,
-                                fontSize = 13.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = onDismissFeedback,
-                                modifier = Modifier.size(34.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = res.getString(R.string.cd_dismiss),
-                                    tint = if (state.feedbackIsError) cs.onErrorContainer else cs.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp),
+                                Text(
+                                    text = bannerText,
+                                    color = if (bannerIsError) cs.onErrorContainer else cs.onPrimaryContainer,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                IconButton(
+                                    onClick = onDismissFeedback,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = res.getString(R.string.cd_dismiss),
+                                        tint = if (bannerIsError) cs.onErrorContainer else cs.onPrimaryContainer,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
                 if (state.pairedPc != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
                     PcStatusCard(
                         res = res,
                         state = state,
@@ -1262,6 +1393,7 @@ private fun BioUnlockHomeScreen(
                     state = state,
                     onUnlockClick = onUnlockClick,
                     onLockClick = onLockClick,
+                    onRefreshStatus = onRefreshStatus,
                 )
             } else {
                 PairingView(
@@ -1331,21 +1463,21 @@ private fun PcStatusCard(
             badgeText = res.getString(R.string.status_checking)
         }
         state.wifiState == WifiState.WIFI_DISABLED -> {
-            badgeBg = cs.errorContainer
-            badgeFg = cs.onErrorContainer
+            badgeBg = cs.surfaceContainerHigh
+            badgeFg = cs.onSurfaceVariant
             badgeIcon = Icons.Rounded.WifiOff
             badgeText = res.getString(R.string.status_wifi_off)
         }
         state.wifiState == WifiState.NOT_CONNECTED_TO_WIFI -> {
-            badgeBg = cs.errorContainer
-            badgeFg = cs.onErrorContainer
+            badgeBg = cs.surfaceContainerHigh
+            badgeFg = cs.onSurfaceVariant
             badgeIcon = Icons.Rounded.WifiOff
             badgeText = res.getString(R.string.status_not_wifi)
         }
         !state.pcOnline -> {
             badgeBg = cs.surfaceContainerHigh
             badgeFg = cs.onSurfaceVariant
-            badgeIcon = Icons.Rounded.Lock
+            badgeIcon = Icons.Rounded.WifiOff
             badgeText = res.getString(R.string.status_offline)
         }
         locked -> {
@@ -1369,13 +1501,18 @@ private fun PcStatusCard(
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // Subtle organic corner wash echoing the 12-petal Material 3 scalloped motif
+            val washColor = if (state.pcOnline) {
+                palette.cardAccentWash
+            } else {
+                cs.onSurfaceVariant.copy(alpha = if (palette.isDark) 0.06f else 0.05f)
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 28.dp, y = (-28).dp)
                     .size(138.dp)
                     .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
-                    .background(palette.cardAccentWash),
+                    .background(washColor),
             )
 
             Column(
@@ -1449,7 +1586,7 @@ private fun PcStatusCard(
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = res.getString(R.string.cd_refresh),
-                                    tint = cs.primary,
+                                    tint = if (state.pcOnline) cs.primary else cs.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -1464,28 +1601,30 @@ private fun PcStatusCard(
                     fontWeight = FontWeight.Bold,
                 )
 
+                val metaPillBg = if (palette.isDark) Color(0xFF1A2025) else Color(0xFFF6F8FA)
+                val metaPillFg = cs.onSurfaceVariant.copy(alpha = 0.72f)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
-                        color = cs.surfaceContainerHigh,
+                        color = metaPillBg,
                         shape = RoundedCornerShape(10.dp),
                     ) {
                         Text(
                             text = res.getString(R.string.pill_ip, pc.host),
-                            color = cs.onSurfaceVariant,
+                            color = metaPillFg,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
                     Surface(
-                        color = cs.surfaceContainerHigh,
+                        color = metaPillBg,
                         shape = RoundedCornerShape(10.dp),
                     ) {
                         Text(
                             text = res.getString(R.string.pill_port, pc.port),
-                            color = cs.onSurfaceVariant,
+                            color = metaPillFg,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
@@ -1512,11 +1651,86 @@ private fun PcStatusCard(
 }
 
 @Composable
+private fun OfflineMonitorIcon(
+    tint: Color,
+    cutoutColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(64.dp),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 3.dp.toPx()
+            val monW = 46.dp.toPx()
+            val monH = 33.dp.toPx()
+            val left = (size.width - monW) / 2f
+            val top = 11.dp.toPx()
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(left, top),
+                size = Size(monW, monH),
+                cornerRadius = CornerRadius(5.5.dp.toPx(), 5.5.dp.toPx()),
+                style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            val cx = size.width / 2f
+            val standBottom = 51.5.dp.toPx()
+            drawLine(
+                color = tint,
+                start = Offset(cx, top + monH),
+                end = Offset(cx, standBottom),
+                strokeWidth = strokePx,
+            )
+            drawLine(
+                color = tint,
+                start = Offset(cx - 10.dp.toPx(), standBottom),
+                end = Offset(cx + 10.dp.toPx(), standBottom),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round,
+            )
+
+            val badgeCenter = Offset(left + monW - 2.dp.toPx(), top + 2.dp.toPx())
+            drawCircle(
+                color = cutoutColor,
+                radius = 10.5.dp.toPx(),
+                center = badgeCenter,
+            )
+            drawCircle(
+                color = tint,
+                radius = 8.5.dp.toPx(),
+                center = badgeCenter,
+            )
+            drawLine(
+                color = cutoutColor,
+                start = Offset(badgeCenter.x, badgeCenter.y - 4.2.dp.toPx()),
+                end = Offset(badgeCenter.x, badgeCenter.y + 0.8.dp.toPx()),
+                strokeWidth = 2.1.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = cutoutColor,
+                radius = 1.2.dp.toPx(),
+                center = Offset(badgeCenter.x, badgeCenter.y + 4.1.dp.toPx()),
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.WifiOff,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .size(20.dp)
+                .offset(y = (-4.5).dp),
+        )
+    }
+}
+
+@Composable
 private fun HeroUnlockCard(
     res: Resources,
     state: MainUiState,
     onUnlockClick: () -> Unit,
     onLockClick: () -> Unit,
+    onRefreshStatus: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val palette = LocalBioPalette.current
@@ -1533,73 +1747,182 @@ private fun HeroUnlockCard(
                 .fillMaxWidth()
                 .padding(vertical = 38.dp, horizontal = 22.dp),
         ) {
-            val actionTitle = res.getString(
-                if (isUnlockedOnline) R.string.btn_hero_lock_title else R.string.btn_fingerprint_unlock,
-            )
-            val actionSubtitle = res.getString(
-                if (isUnlockedOnline) R.string.btn_hero_lock_subtitle else R.string.btn_fingerprint_subtitle,
-            )
-            val actionIcon = if (isUnlockedOnline) Icons.Rounded.Lock else Icons.Rounded.Fingerprint
-            val actionIconSize = if (isUnlockedOnline) 56.dp else 64.dp
+            if (state.pcOnline) {
+                val actionTitle = res.getString(
+                    if (isUnlockedOnline) R.string.btn_hero_lock_title else R.string.btn_fingerprint_unlock,
+                )
+                val actionSubtitle = res.getString(
+                    if (isUnlockedOnline) R.string.btn_hero_lock_subtitle else R.string.btn_fingerprint_subtitle,
+                )
+                val actionIcon = if (isUnlockedOnline) Icons.Rounded.Lock else Icons.Rounded.Fingerprint
+                val actionIconSize = if (isUnlockedOnline) 56.dp else 64.dp
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(204.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(204.dp)
-                        .clip(
-                            ScallopedShape(
-                                petals = 12,
-                                amplitude = 0.062f,
-                                phaseRadians = (Math.PI / 12.0).toFloat(),
-                            ),
-                        )
-                        .background(cs.primary.copy(alpha = if (palette.isDark) 0.08f else 0.065f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(168.dp)
-                        .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
-                        .background(cs.primary.copy(alpha = if (palette.isDark) 0.17f else 0.14f)),
-                )
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(134.dp)
-                        .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
-                        .background(cs.primary)
-                        .clickable(enabled = !state.isBusy) {
-                            if (isUnlockedOnline) onLockClick() else onUnlockClick()
-                        },
+                    modifier = Modifier.size(204.dp),
                 ) {
-                    if (state.isBusy) {
-                        CircularProgressIndicator(color = cs.onPrimary, strokeWidth = 3.dp)
-                    } else {
+                    Box(
+                        modifier = Modifier
+                            .size(204.dp)
+                            .clip(
+                                ScallopedShape(
+                                    petals = 12,
+                                    amplitude = 0.062f,
+                                    phaseRadians = (Math.PI / 12.0).toFloat(),
+                                ),
+                            )
+                            .background(cs.primary.copy(alpha = if (palette.isDark) 0.08f else 0.065f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(168.dp)
+                            .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
+                            .background(cs.primary.copy(alpha = if (palette.isDark) 0.17f else 0.14f)),
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(134.dp)
+                            .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
+                            .background(cs.primary)
+                            .clickable(enabled = !state.isBusy) {
+                                if (isUnlockedOnline) onLockClick() else onUnlockClick()
+                            },
+                    ) {
+                        if (state.isBusy) {
+                            CircularProgressIndicator(color = cs.onPrimary, strokeWidth = 3.dp)
+                        } else {
+                            Icon(
+                                imageVector = actionIcon,
+                                contentDescription = actionTitle,
+                                tint = cs.onPrimary,
+                                modifier = Modifier.size(actionIconSize),
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = actionTitle,
+                    color = cs.onSurface,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = actionSubtitle,
+                    color = cs.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                val outerAuraBg = Color(0xFF94A3B8).copy(alpha = if (palette.isDark) 0.05f else 0.07f)
+                val midHaloBg = Color(0xFF94A3B8).copy(alpha = if (palette.isDark) 0.10f else 0.14f)
+                val coreBadgeBg = if (palette.isDark) Color(0xFF21282F) else Color(0xFFE8EDF2)
+                val offlineFg = if (palette.isDark) Color(0xFF8B9BB0) else Color(0xFF64748B)
+
+                val offlineTitle = res.getString(
+                    if (state.isRefreshing) R.string.hero_connecting_title else R.string.hero_offline_title,
+                )
+                val offlineSubtitle = when {
+                    state.isRefreshing -> res.getString(R.string.hero_connecting_subtitle)
+                    state.wifiState == WifiState.WIFI_DISABLED -> res.getString(R.string.hero_offline_sub_wifi_off)
+                    state.wifiState == WifiState.NOT_CONNECTED_TO_WIFI -> res.getString(R.string.hero_offline_sub_not_wifi)
+                    state.offlineUnpaired -> res.getString(R.string.hero_offline_sub_unpaired)
+                    else -> res.getString(R.string.hero_offline_sub_unreachable)
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(204.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(204.dp)
+                            .clip(
+                                ScallopedShape(
+                                    petals = 12,
+                                    amplitude = 0.062f,
+                                    phaseRadians = (Math.PI / 12.0).toFloat(),
+                                ),
+                            )
+                            .background(outerAuraBg),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(168.dp)
+                            .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
+                            .background(midHaloBg),
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(134.dp)
+                            .clip(ScallopedShape(petals = 12, amplitude = 0.068f))
+                            .background(coreBadgeBg)
+                            .clickable(enabled = !state.isRefreshing && !state.isBusy) {
+                                onRefreshStatus()
+                            },
+                    ) {
+                        if (state.isRefreshing || state.isBusy) {
+                            CircularProgressIndicator(
+                                color = offlineFg,
+                                strokeWidth = 2.8.dp,
+                                modifier = Modifier.size(38.dp),
+                            )
+                        } else {
+                            OfflineMonitorIcon(
+                                tint = offlineFg,
+                                cutoutColor = coreBadgeBg,
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = offlineTitle,
+                    color = cs.onSurface.copy(alpha = 0.85f),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = offlineSubtitle,
+                    color = cs.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Surface(
+                    color = if (palette.isDark) Color(0xFF1B2228) else Color(0xFFF5F7F9),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(enabled = !state.isRefreshing && !state.isBusy) { onRefreshStatus() },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                    ) {
                         Icon(
-                            imageVector = actionIcon,
-                            contentDescription = actionTitle,
-                            tint = cs.onPrimary,
-                            modifier = Modifier.size(actionIconSize),
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = offlineFg,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = res.getString(
+                                if (state.isRefreshing) R.string.btn_retrying_connection else R.string.btn_retry_connection,
+                            ),
+                            color = cs.onSurface.copy(alpha = 0.82f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                text = actionTitle,
-                color = cs.onSurface,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = actionSubtitle,
-                color = cs.onSurfaceVariant,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }

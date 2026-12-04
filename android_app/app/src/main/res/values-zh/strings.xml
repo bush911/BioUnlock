@@ -45,6 +45,15 @@
     <string name="btn_fingerprint_subtitle">每次均由手机硬件 Keystore 现场签名一次性挑战码</string>
     <string name="btn_hero_lock_title">点击立即锁屏电脑</string>
     <string name="btn_hero_lock_subtitle">通过局域网硬件签名一键远程锁定电脑</string>
+    <string name="hero_offline_title">电脑离线</string>
+    <string name="hero_offline_sub_wifi_off">手机 Wi-Fi 未开启，请打开 Wi-Fi 并连接到与电脑相同的局域网。</string>
+    <string name="hero_offline_sub_not_wifi">手机当前未连接 Wi-Fi，请连接到与电脑相同的局域网。</string>
+    <string name="hero_offline_sub_unreachable">无法连接电脑，请确认手机与电脑处于同一 Wi-Fi 网络且电脑端正在运行。</string>
+    <string name="hero_offline_sub_unpaired">电脑端已移除此手机配对，请前往右上角工具页解除绑定后重新配对。</string>
+    <string name="hero_connecting_title">正在连接电脑…</string>
+    <string name="hero_connecting_subtitle">正在通过局域网检测已配对电脑的在线状态…</string>
+    <string name="btn_retry_connection">重试连接</string>
+    <string name="btn_retrying_connection">正在检测…</string>
     <string name="toggle_auto_prompt_title">打开 App 时自动弹出指纹</string>
     <string name="toggle_auto_prompt_desc">检测到电脑锁屏时自动拉起指纹验证</string>
 
